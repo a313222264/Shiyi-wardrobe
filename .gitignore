@@ -1,0 +1,45 @@
+# Dependencies
+node_modules/
+npm-debug.log*
+
+# Build outputs
+dist/
+backend/dist/
+frontend/dist/
+frontend/unpackage/dist/
+
+# Local private data, API keys & user photos (NEVER commit!)
+backend/data/
+backend/uploads/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env
+.env.*
+
+# Unrelated workspace personal notes
+AI提效接入方案-*.md
+男频女主生存指南/
+
+# Large binary AI models & WASM runtimes (run `npm run fetch:models` to restore)
+frontend/src/static/models/
+frontend/src/static/ort/
+
+# Android native build artifacts & signing keys
+release/
+*.apk
+*.aab
+*.keystore
+*.jks
+frontend/android/local.properties
+frontend/android/.gradle/
+frontend/android/build/
+frontend/android/app/build/
+frontend/android/app/src/main/assets/public/
+frontend/android/capacitor-cordova-android-plugins/build/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

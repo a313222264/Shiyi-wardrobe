@@ -1,0 +1,12 @@
+{
+  "appId": "com.shiyi.wardrobe",
+  "appName": "拾衣",
+  "webDir": "dist/build/h5",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#FBF8F3"
+  }
+}

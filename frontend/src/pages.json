@@ -1,0 +1,60 @@
+{
+  "pages": [
+    {
+      "path": "pages/wardrobe/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "我的衣橱"
+      }
+    },
+    {
+      "path": "pages/canvas/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "自由搭配"
+      }
+    },
+    {
+      "path": "pages/calendar/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "穿搭日历"
+      }
+    },
+    {
+      "path": "pages/recommend/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "智能推荐 & 试穿"
+      }
+    },
+    {
+      "path": "pages/profile/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "我的"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "拾衣",
+    "navigationBarBackgroundColor": "#FBF8F3",
+    "backgroundColor": "#FBF8F3",
+    "backgroundColorTop": "#FBF8F3",
+    "backgroundColorBottom": "#FBF8F3"
+  },
+  "tabBar": {
+    "color": "#B0A69D",
+    "selectedColor": "#332C28",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/wardrobe/index", "text": "衣橱" },
+      { "pagePath": "pages/canvas/index", "text": "搭配" },
+      { "pagePath": "pages/calendar/index", "text": "日历" },
+      { "pagePath": "pages/recommend/index", "text": "推荐" },
+      { "pagePath": "pages/profile/index", "text": "我的" }
+    ]
+  }
+}
