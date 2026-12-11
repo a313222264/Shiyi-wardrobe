@@ -1,5 +1,5 @@
 <template>
-  <BottomSheet :visible="visible" title="手动橡皮擦微调" @close="emit('close')">
+  <BottomSheet :visible="visible" :scroll="false" title="手动橡皮擦微调" @close="emit('close')">
     <view class="eraser-wrap">
       <view ref="hostRef" class="eraser-stage checkerboard" />
       <view
@@ -66,6 +66,11 @@ import BottomSheet from './BottomSheet.vue';
 import { uploadBase64Image } from '../api/client';
 import { isOfflineMode } from '../api/storage-adapter';
 import { resolveImageUrl } from '../utils/media';
+import {
+  interpolateStrokePoints,
+  mapClientToCanvasPoint,
+  type CanvasPoint
+} from '../utils/eraser-stroke';
 
 interface Props {
   visible: boolean;
@@ -90,7 +95,10 @@ const cursor = ref({ visible: false, x: 0, y: 0 });
 let canvasEl: HTMLCanvasElement | null = null;
 let originalCanvasEl: HTMLCanvasElement | null = null;
 let drawing = false;
+let imageReady = false;
+let lastPoint: CanvasPoint | null = null;
 let history: ImageData[] = [];
+let cleanupListeners: (() => void) | null = null;
 
 function resolveHostEl(): HTMLElement | null {
   const raw = hostRef.value;
@@ -110,16 +118,8 @@ function updateCursor(clientX: number, clientY: number, show: boolean): void {
   };
 }
 
-function eraseAt(clientX: number, clientY: number): void {
+function stampAt(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
   if (!canvasEl) return;
-  const ctx = canvasEl.getContext('2d');
-  if (!ctx) return;
-  const rect = canvasEl.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return;
-  const x = ((clientX - rect.left) / rect.width) * canvasEl.width;
-  const y = ((clientY - rect.top) / rect.height) * canvasEl.height;
-  const radius = (brushSize.value / rect.width) * canvasEl.width * 0.5;
-  const r = Math.max(4, radius);
   ctx.save();
   if (toolMode.value === 'restore' && originalCanvasEl) {
     ctx.beginPath();
@@ -135,45 +135,135 @@ function eraseAt(clientX: number, clientY: number): void {
   ctx.restore();
 }
 
+function eraseAt(clientX: number, clientY: number, isStart: boolean): void {
+  if (!canvasEl || !imageReady) return;
+  const ctx = canvasEl.getContext('2d');
+  if (!ctx) return;
+  const hit = mapClientToCanvasPoint(
+    clientX,
+    clientY,
+    canvasEl.getBoundingClientRect(),
+    canvasEl.width,
+    canvasEl.height,
+    brushSize.value
+  );
+  if (!hit) return;
+  const from = isStart || !lastPoint ? { x: hit.x, y: hit.y } : lastPoint;
+  const points = interpolateStrokePoints(from, { x: hit.x, y: hit.y }, hit.radius);
+  for (const pt of points) {
+    stampAt(ctx, pt.x, pt.y, hit.radius);
+  }
+  lastPoint = { x: hit.x, y: hit.y };
+}
+
+function detachCanvasListeners(): void {
+  if (cleanupListeners) {
+    cleanupListeners();
+    cleanupListeners = null;
+  }
+}
+
 function mountNativeCanvas(): void {
+  detachCanvasListeners();
   const host = resolveHostEl();
   if (!host || !props.imageUrl) return;
   host.innerHTML = '';
+  imageReady = false;
+  drawing = false;
+  lastPoint = null;
 
   const canvas = document.createElement('canvas');
   canvas.style.maxWidth = '100%';
-  canvas.style.maxHeight = '44vh';
+  canvas.style.maxHeight = '42vh';
   canvas.style.display = 'block';
   canvas.style.background = 'transparent';
   canvas.style.touchAction = 'none';
+  canvas.style.userSelect = 'none';
   canvas.style.cursor = 'crosshair';
   canvasEl = canvas;
 
-  canvas.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
+  const beginStroke = (clientX: number, clientY: number): void => {
+    if (!imageReady) return;
     const ctx = canvas.getContext('2d');
     if (ctx) {
       history.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
       if (history.length > 15) history.shift();
     }
     drawing = true;
-    canvas.setPointerCapture(e.pointerId);
-    updateCursor(e.clientX, e.clientY, true);
-    eraseAt(e.clientX, e.clientY);
-  });
-  canvas.addEventListener('pointermove', (e) => {
-    updateCursor(e.clientX, e.clientY, drawing || e.pointerType === 'mouse');
+    lastPoint = null;
+    updateCursor(clientX, clientY, true);
+    eraseAt(clientX, clientY, true);
+  };
+
+  const moveStroke = (clientX: number, clientY: number, showWhenIdle: boolean): void => {
+    updateCursor(clientX, clientY, drawing || showWhenIdle);
     if (!drawing) return;
-    e.preventDefault();
-    eraseAt(e.clientX, e.clientY);
-  });
-  const stop = (): void => {
+    eraseAt(clientX, clientY, false);
+  };
+
+  const stopStroke = (): void => {
     drawing = false;
+    lastPoint = null;
     cursor.value = { ...cursor.value, visible: false };
   };
-  canvas.addEventListener('pointerup', stop);
-  canvas.addEventListener('pointercancel', stop);
-  canvas.addEventListener('pointerleave', stop);
+
+  const onTouchStart = (e: TouchEvent): void => {
+    const t = e.touches[0];
+    if (!t) return;
+    e.preventDefault();
+    e.stopPropagation();
+    beginStroke(t.clientX, t.clientY);
+  };
+  const onTouchMove = (e: TouchEvent): void => {
+    const t = e.touches[0];
+    if (!t) return;
+    e.preventDefault();
+    e.stopPropagation();
+    moveStroke(t.clientX, t.clientY, false);
+  };
+  const onTouchEnd = (e: TouchEvent): void => {
+    e.preventDefault();
+    e.stopPropagation();
+    stopStroke();
+  };
+
+  const onMouseDown = (e: MouseEvent): void => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    beginStroke(e.clientX, e.clientY);
+  };
+  const onMouseMove = (e: MouseEvent): void => {
+    moveStroke(e.clientX, e.clientY, true);
+  };
+  const onWindowMouseMove = (e: MouseEvent): void => {
+    if (!drawing) return;
+    moveStroke(e.clientX, e.clientY, true);
+  };
+  const onMouseLeave = (): void => {
+    if (!drawing) cursor.value = { ...cursor.value, visible: false };
+  };
+
+  host.addEventListener('touchstart', onTouchStart, { passive: false });
+  host.addEventListener('touchmove', onTouchMove, { passive: false });
+  host.addEventListener('touchend', onTouchEnd, { passive: false });
+  host.addEventListener('touchcancel', onTouchEnd, { passive: false });
+  canvas.addEventListener('mousedown', onMouseDown);
+  canvas.addEventListener('mousemove', onMouseMove);
+  canvas.addEventListener('mouseleave', onMouseLeave);
+  window.addEventListener('mousemove', onWindowMouseMove);
+  window.addEventListener('mouseup', stopStroke);
+
+  cleanupListeners = () => {
+    host.removeEventListener('touchstart', onTouchStart);
+    host.removeEventListener('touchmove', onTouchMove);
+    host.removeEventListener('touchend', onTouchEnd);
+    host.removeEventListener('touchcancel', onTouchEnd);
+    canvas.removeEventListener('mousedown', onMouseDown);
+    canvas.removeEventListener('mousemove', onMouseMove);
+    canvas.removeEventListener('mouseleave', onMouseLeave);
+    window.removeEventListener('mousemove', onWindowMouseMove);
+    window.removeEventListener('mouseup', stopStroke);
+  };
 
   host.appendChild(canvas);
 
@@ -189,6 +279,7 @@ function mountNativeCanvas(): void {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     history = [ctx.getImageData(0, 0, canvas.width, canvas.height)];
+    imageReady = true;
 
     // 同步预加载原图到离屏画布，支持「恢复原图」画笔修补被误抠的浅色区域
     originalCanvasEl = null;
@@ -224,11 +315,19 @@ watch(
   ([vis]) => {
     if (vis) {
       void nextTick(() => { setTimeout(() => mountNativeCanvas(), 60); });
+    } else {
+      detachCanvasListeners();
+      drawing = false;
+      lastPoint = null;
     }
   }
 );
 
-onUnmounted(() => { canvasEl = null; history = []; });
+onUnmounted(() => {
+  detachCanvasListeners();
+  canvasEl = null;
+  history = [];
+});
 
 function undo(): void {
   const ctx = canvasEl?.getContext('2d');
@@ -254,7 +353,7 @@ async function applyErase(): Promise<void> {
 </script>
 
 <style scoped>
-.eraser-wrap { position: relative; margin-bottom: 20rpx; }
+.eraser-wrap { position: relative; margin-bottom: 20rpx; touch-action: none; user-select: none; }
 .eraser-stage {
   min-height: 360rpx;
   display: flex;
@@ -263,6 +362,8 @@ async function applyErase(): Promise<void> {
   padding: 16rpx;
   border-radius: var(--radius-input);
   border: 2rpx dashed rgba(51, 44, 40, 0.45);
+  touch-action: none;
+  user-select: none;
   background-color: #ffffff;
   background-image:
     linear-gradient(45deg, #e3ddd4 25%, transparent 25%),

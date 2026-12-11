@@ -9,9 +9,12 @@
           <AppIcon name="close" size="32rpx" />
         </view>
       </view>
-      <scroll-view scroll-y class="sheet-body">
+      <scroll-view v-if="scroll" scroll-y class="sheet-body">
         <slot />
       </scroll-view>
+      <view v-else class="sheet-body sheet-body--static">
+        <slot />
+      </view>
       <view v-if="slots.footer" class="sheet-foot">
         <slot name="footer" />
       </view>
@@ -32,10 +35,12 @@ import AppIcon from './AppIcon.vue';
 interface Props {
   visible: boolean;
   title?: string;
+  scroll?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  title: ''
+  title: '',
+  scroll: true
 });
 
 const emit = defineEmits<{ (e: 'close'): void }>();
@@ -163,6 +168,11 @@ onUnmounted(() => {
   min-height: 0;
   box-sizing: border-box;
   padding: 0 var(--gutter) 24rpx;
+}
+
+.sheet-body--static {
+  overflow: hidden;
+  touch-action: none;
 }
 
 .sheet-foot {
