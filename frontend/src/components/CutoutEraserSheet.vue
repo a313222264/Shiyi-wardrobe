@@ -33,23 +33,30 @@
         </view>
       </view>
       <view class="capsule-row">
+        <view class="capsule-soft pressable" @tap="stepZoom(-0.4)">缩小</view>
+        <view class="capsule-soft pressable" @tap="resetZoom">{{ Math.round(zoomScale * 100) }}%</view>
+        <view class="capsule-soft pressable" @tap="stepZoom(0.4)">放大</view>
+      </view>
+    </view>
+    <view class="eraser-tools" style="margin-bottom: 12rpx">
+      <view class="capsule-row">
+        <view
+          v-for="b in brushes"
+          :key="b.size"
+          class="capsule-soft"
+          :class="{ 'is-active': brushSize === b.size }"
+          @tap="brushSize = b.size"
+        >
+          {{ b.label }}
+        </view>
+      </view>
+      <view class="capsule-row">
         <view class="capsule-soft pressable" @tap="undo">撤销</view>
         <view class="capsule-soft pressable" @tap="resetCanvas">重置</view>
       </view>
     </view>
-    <view class="capsule-row" style="margin-bottom: 12rpx">
-      <view
-        v-for="b in brushes"
-        :key="b.size"
-        class="capsule-soft"
-        :class="{ 'is-active': brushSize === b.size }"
-        @tap="brushSize = b.size"
-      >
-        {{ b.label }}
-      </view>
-    </view>
     <text class="muted eraser-tip">
-      {{ toolMode === 'erase' ? '涂抹擦除多余背景/头发丝' : '涂抹从原图恢复被误抠掉的浅色衣角/下摆' }}
+      {{ toolMode === 'erase' ? '单指擦除多余背景 · 双指捏合放大/平移精修' : '单指涂抹从原图恢复浅色衣角 · 双指可缩放平移' }}
     </text>
 
     <template #footer>
@@ -67,6 +74,7 @@ import { uploadBase64Image } from '../api/client';
 import { isOfflineMode } from '../api/storage-adapter';
 import { resolveImageUrl } from '../utils/media';
 import {
+  clampEraserZoom,
   interpolateStrokePoints,
   mapClientToCanvasPoint,
   type CanvasPoint
@@ -90,15 +98,47 @@ const brushes = [
 const hostRef = ref<{ $el?: HTMLElement } | HTMLElement | null>(null);
 const toolMode = ref<'erase' | 'restore'>('erase');
 const brushSize = ref(36);
+const zoomScale = ref(1);
+const panX = ref(0);
+const panY = ref(0);
 const saving = ref(false);
 const cursor = ref({ visible: false, x: 0, y: 0 });
 let canvasEl: HTMLCanvasElement | null = null;
 let originalCanvasEl: HTMLCanvasElement | null = null;
 let drawing = false;
+let pinching = false;
+let pinchStartDist = 0;
+let pinchStartScale = 1;
+let pinchStartMidX = 0;
+let pinchStartMidY = 0;
+let pinchStartPanX = 0;
+let pinchStartPanY = 0;
 let imageReady = false;
 let lastPoint: CanvasPoint | null = null;
 let history: ImageData[] = [];
 let cleanupListeners: (() => void) | null = null;
+
+function applyCanvasTransform(): void {
+  if (!canvasEl) return;
+  canvasEl.style.transform = `translate(${panX.value}px, ${panY.value}px) scale(${zoomScale.value})`;
+  canvasEl.style.transformOrigin = 'center center';
+}
+
+function stepZoom(delta: number): void {
+  zoomScale.value = clampEraserZoom(zoomScale.value + delta);
+  if (zoomScale.value <= 1) {
+    panX.value = 0;
+    panY.value = 0;
+  }
+  applyCanvasTransform();
+}
+
+function resetZoom(): void {
+  zoomScale.value = 1;
+  panX.value = 0;
+  panY.value = 0;
+  applyCanvasTransform();
+}
 
 function resolveHostEl(): HTMLElement | null {
   const raw = hostRef.value;
@@ -170,7 +210,11 @@ function mountNativeCanvas(): void {
   host.innerHTML = '';
   imageReady = false;
   drawing = false;
+  pinching = false;
   lastPoint = null;
+  zoomScale.value = 1;
+  panX.value = 0;
+  panY.value = 0;
 
   const canvas = document.createElement('canvas');
   canvas.style.maxWidth = '100%';
@@ -180,6 +224,7 @@ function mountNativeCanvas(): void {
   canvas.style.touchAction = 'none';
   canvas.style.userSelect = 'none';
   canvas.style.cursor = 'crosshair';
+  canvas.style.transformOrigin = 'center center';
   canvasEl = canvas;
 
   const beginStroke = (clientX: number, clientY: number): void => {
@@ -208,23 +253,61 @@ function mountNativeCanvas(): void {
   };
 
   const onTouchStart = (e: TouchEvent): void => {
-    const t = e.touches[0];
-    if (!t) return;
     e.preventDefault();
     e.stopPropagation();
+    if (e.touches.length >= 2) {
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      if (!t0 || !t1) return;
+      drawing = false;
+      lastPoint = null;
+      cursor.value = { ...cursor.value, visible: false };
+      pinching = true;
+      pinchStartDist = Math.max(10, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+      pinchStartScale = zoomScale.value;
+      pinchStartMidX = (t0.clientX + t1.clientX) / 2;
+      pinchStartMidY = (t0.clientY + t1.clientY) / 2;
+      pinchStartPanX = panX.value;
+      pinchStartPanY = panY.value;
+      return;
+    }
+    const t = e.touches[0];
+    if (!t) return;
+    pinching = false;
     beginStroke(t.clientX, t.clientY);
   };
   const onTouchMove = (e: TouchEvent): void => {
-    const t = e.touches[0];
-    if (!t) return;
     e.preventDefault();
     e.stopPropagation();
+    if (e.touches.length >= 2) {
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      if (!t0 || !t1) return;
+      const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+      const midX = (t0.clientX + t1.clientX) / 2;
+      const midY = (t0.clientY + t1.clientY) / 2;
+      zoomScale.value = clampEraserZoom(pinchStartScale * (dist / pinchStartDist));
+      panX.value = Math.round(pinchStartPanX + (midX - pinchStartMidX));
+      panY.value = Math.round(pinchStartPanY + (midY - pinchStartMidY));
+      applyCanvasTransform();
+      return;
+    }
+    if (pinching) return;
+    const t = e.touches[0];
+    if (!t) return;
     moveStroke(t.clientX, t.clientY, false);
   };
   const onTouchEnd = (e: TouchEvent): void => {
     e.preventDefault();
     e.stopPropagation();
-    stopStroke();
+    if (e.touches.length === 0) {
+      pinching = false;
+      stopStroke();
+    } else if (e.touches.length === 1 && pinching) {
+      // 双指松开一根手指时，保持非擦除状态直到全部抬起，避免误擦
+      drawing = false;
+      lastPoint = null;
+    }
   };
 
   const onMouseDown = (e: MouseEvent): void => {

@@ -33,6 +33,31 @@
 
       <text v-if="profileTip" class="hint-text profile-tip">{{ profileTip }}</text>
 
+      <!-- 莫兰迪浅色系皮肤主题 -->
+      <view class="group">
+        <text class="group__title">莫兰迪浅色主题皮肤</text>
+        <view class="theme-card surface-card">
+          <view class="theme-grid">
+            <view
+              v-for="theme in MORANDI_THEMES"
+              :key="theme.id"
+              class="theme-item pressable"
+              :class="{ 'is-active': activeThemeId === theme.id }"
+              @tap="selectTheme(theme.id)"
+            >
+              <view
+                class="theme-swatch"
+                :style="{ background: theme.vars['--grad-cream'] }"
+              >
+                <view class="theme-swatch__dot" :style="{ backgroundColor: theme.accentSwatch }" />
+              </view>
+              <text class="theme-item__name">{{ theme.name }}</text>
+            </view>
+          </view>
+          <text class="theme-card__desc">{{ activeTheme.name }} · {{ activeTheme.desc }}</text>
+        </view>
+      </view>
+
       <!-- 分组设置列表 -->
       <view class="group">
         <text class="group__title">AI 能力中心（自带 API Key · 仅存本机）</text>
@@ -57,7 +82,7 @@
 
       <!-- 关于区 -->
       <view class="about">
-        <text class="about__version">拾衣 Shiyi v1.0 · 纯离线个人版</text>
+        <text class="about__version">拾衣 Shiyi v1.1.0 · 纯离线个人版</text>
         <text class="about__privacy">
           你的照片与 API Key 仅存储在你的手机本地，绝不上传第三方中转服务器
         </text>
@@ -287,6 +312,13 @@ import {
 import { detectLlmPreset, getLlmPreset, LLM_PRESETS, type LlmPresetId } from '../../utils/ai-presets';
 import { resolveImageUrl } from '../../utils/media';
 import { hideNativeTabBar, showToast } from '../../utils/native';
+import {
+  MORANDI_THEMES,
+  applyMorandiTheme,
+  getThemeById,
+  loadSavedThemeId,
+  type MorandiThemeId
+} from '../../utils/theme';
 
 type AiTarget = 'llm' | 'cutout' | 'vton';
 
@@ -326,6 +358,15 @@ const aiPublic = reactive<AiSettingsPublic>({
   vtonApiKeyMasked: '',
   updatedAt: ''
 });
+
+const activeThemeId = ref<MorandiThemeId>(loadSavedThemeId());
+const activeTheme = computed(() => getThemeById(activeThemeId.value));
+
+function selectTheme(id: MorandiThemeId): void {
+  activeThemeId.value = id;
+  const applied = applyMorandiTheme(id);
+  showToast(`已切换「${applied.name}」皮肤`, 'success');
+}
 
 const profileSheet = ref(false);
 const profileTip = ref('');
@@ -830,5 +871,65 @@ onShow(() => {
 
 .ai-foot__save {
   flex: 1;
+}
+
+/* ---------- 莫兰迪主题皮肤卡片 ---------- */
+.theme-card {
+  padding: 24rpx;
+}
+
+.theme-grid {
+  display: flex;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+
+.theme-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10rpx;
+  padding: 14rpx 6rpx;
+  border-radius: 22rpx;
+  border: 2px solid transparent;
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.theme-item.is-active {
+  border-color: var(--text-primary);
+  background-color: var(--bg-soft);
+}
+
+.theme-swatch {
+  width: 68rpx;
+  height: 68rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 0 0 1px rgba(51, 44, 40, 0.08), 0 6rpx 16rpx rgba(51, 44, 40, 0.08);
+}
+
+.theme-swatch__dot {
+  width: 28rpx;
+  height: 28rpx;
+  border-radius: 50%;
+  box-shadow: 0 2rpx 6rpx rgba(51, 44, 40, 0.12);
+}
+
+.theme-item__name {
+  font-size: 20rpx;
+  color: var(--text-primary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.theme-card__desc {
+  display: block;
+  margin-top: 16rpx;
+  font-size: 22rpx;
+  color: var(--text-secondary);
+  text-align: center;
 }
 </style>

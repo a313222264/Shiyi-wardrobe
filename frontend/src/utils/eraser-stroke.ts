@@ -35,6 +35,14 @@ export function mapClientToCanvasPoint(
 }
 
 /**
+ * 限制橡皮擦画布缩放倍率在 1.0x ~ 4.0x 之间，保留两位小数。
+ */
+export function clampEraserZoom(scale: number): number {
+  if (!Number.isFinite(scale)) return 1;
+  return Math.round(Math.min(4, Math.max(1, scale)) * 100) / 100;
+}
+
+/**
  * 在两个画布点之间按笔刷半径的 1/3 做线性插值，确保手指快速滑动擦除不断点。
  */
 export function interpolateStrokePoints(

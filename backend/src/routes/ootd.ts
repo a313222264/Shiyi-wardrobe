@@ -141,6 +141,102 @@ export function registerOotdRoutes(
     return reply.status(201).send({ ok: true, data: hydrateOotd(created) });
   });
 
+  app.put('/api/ootd/:id', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const existing = db.prepare('SELECT * FROM ootd_logs WHERE id = ?').get(id) as unknown as OotdRow | undefined;
+    if (!existing) {
+      return reply.status(404).send({ ok: false, error: { code: 'NOT_FOUND', message: '穿搭记录不存在' } });
+    }
+    const updateSchema = ootdCreateSchema.omit({ date: true }).partial();
+    const parsed = updateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        ok: false,
+        error: { code: 'VALIDATION_ERROR', message: '穿搭更新参数校验失败', details: parsed.error.flatten() }
+      });
+    }
+    const d = parsed.data;
+    const oldItemIds = JSON.parse(existing.item_ids) as string[];
+    const nextOutfitId = d.outfitId !== undefined ? d.outfitId : existing.outfit_id;
+    const mergedIds = new Set<string>(d.itemIds ?? oldItemIds);
+    if (nextOutfitId) {
+      const outfitRow = db
+        .prepare('SELECT canvas_items FROM outfits WHERE id = ?')
+        .get(nextOutfitId) as unknown as { canvas_items: string } | undefined;
+      if (!outfitRow) {
+        return reply.status(400).send({
+          ok: false,
+          error: { code: 'VALIDATION_ERROR', message: '关联的搭配方案不存在' }
+        });
+      }
+      if (d.outfitId !== undefined) {
+        const canvas = JSON.parse(outfitRow.canvas_items) as CanvasItem[];
+        for (const c of canvas) mergedIds.add(c.itemId);
+      }
+    }
+
+    const validRows = db.prepare('SELECT id FROM wardrobe_items').all() as unknown as { id: string }[];
+    const validSet = new Set(validRows.map((r) => r.id));
+    const finalItemIds = Array.from(mergedIds).filter((itemId) => validSet.has(itemId));
+    if (finalItemIds.length === 0) {
+      return reply.status(400).send({
+        ok: false,
+        error: { code: 'VALIDATION_ERROR', message: '至少需要包含 1 件有效衣橱单品' }
+      });
+    }
+
+    const oldSet = new Set(oldItemIds);
+    const newSet = new Set(finalItemIds);
+    const removed = oldItemIds.filter((itemId) => !newSet.has(itemId));
+    const added = finalItemIds.filter((itemId) => !oldSet.has(itemId));
+    const ts = nowFn().toISOString();
+
+    db.exec('BEGIN');
+    try {
+      db.prepare(
+        `UPDATE ootd_logs
+         SET outfit_id = ?, item_ids = ?, weather_condition = ?, temperature_c = ?,
+             occasion = ?, mood = ?, photo_url = ?, notes = ?
+         WHERE id = ?`
+      ).run(
+        nextOutfitId ?? null,
+        JSON.stringify(finalItemIds),
+        d.weatherCondition !== undefined ? d.weatherCondition : existing.weather_condition,
+        d.temperatureC !== undefined ? d.temperatureC : existing.temperature_c,
+        d.occasion ?? existing.occasion,
+        d.mood !== undefined ? d.mood : existing.mood,
+        d.photoUrl !== undefined ? d.photoUrl : existing.photo_url,
+        d.notes !== undefined ? d.notes : existing.notes,
+        id
+      );
+
+      for (const itemId of removed) {
+        const latestDate = recalculateLastWornAt(db, itemId);
+        db.prepare(
+          `UPDATE wardrobe_items
+           SET wear_count = CASE WHEN wear_count > 0 THEN wear_count - 1 ELSE 0 END,
+               last_worn_at = ?, updated_at = ?
+           WHERE id = ?`
+        ).run(latestDate, ts, itemId);
+      }
+      for (const itemId of added) {
+        const latestDate = recalculateLastWornAt(db, itemId);
+        db.prepare(
+          `UPDATE wardrobe_items
+           SET wear_count = wear_count + 1, last_worn_at = ?, updated_at = ?
+           WHERE id = ?`
+        ).run(latestDate, ts, itemId);
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    const updated = db.prepare('SELECT * FROM ootd_logs WHERE id = ?').get(id) as unknown as OotdRow;
+    return reply.send({ ok: true, data: hydrateOotd(updated) });
+  });
+
   app.delete('/api/ootd/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
     const existing = db.prepare('SELECT * FROM ootd_logs WHERE id = ?').get(id) as unknown as OotdRow | undefined;

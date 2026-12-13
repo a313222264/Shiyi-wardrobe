@@ -66,8 +66,13 @@
           <view class="ootd__body">
             <view class="ootd__head">
               <text class="ootd__mood">{{ log.mood || '今日穿搭' }}</text>
-              <view class="ootd__menu pressable" @tap="removeLog(log)">
-                <AppIcon name="trash" size="28rpx" />
+              <view class="ootd__actions">
+                <view class="ootd__menu pressable" @tap="openEditLogSheet(log)">
+                  <AppIcon name="pencil" size="26rpx" />
+                </view>
+                <view class="ootd__menu pressable" @tap="removeLog(log)">
+                  <AppIcon name="trash" size="28rpx" />
+                </view>
               </view>
             </view>
 
@@ -112,8 +117,12 @@
       <text class="fab-pill__text">记今日穿搭</text>
     </view>
 
-    <!-- 记录 OOTD BottomSheet -->
-    <BottomSheet :visible="logSheet" :title="`记录 ${shortDateLabel(selectedDate)} 穿搭`" @close="logSheet = false">
+    <!-- 记录 / 编辑 OOTD BottomSheet -->
+    <BottomSheet
+      :visible="logSheet"
+      :title="editingLogId ? `修改 ${shortDateLabel(selectedDate)} 穿搭` : `记录 ${shortDateLabel(selectedDate)} 穿搭`"
+      @close="closeLogSheet"
+    >
       <view v-if="outfits.length > 0" class="field">
         <text class="field__label">套用已有搭配方案（可选）</text>
         <view class="capsule-row">
@@ -138,10 +147,23 @@
 
       <view class="field">
         <text class="field__label">点选穿着单品（已选 {{ logForm.itemIds.length }} 件）</text>
+        <scroll-view scroll-x class="pick-cats" :show-scrollbar="false">
+          <view class="pick-cats__inner">
+            <view
+              v-for="cat in pickCategoryChips"
+              :key="cat.value || 'all'"
+              class="capsule-soft"
+              :class="{ 'is-active': pickCategory === cat.value }"
+              @tap="pickCategory = cat.value"
+            >
+              {{ cat.label }}
+            </view>
+          </view>
+        </scroll-view>
         <scroll-view scroll-x class="pick-strip" :show-scrollbar="false">
           <view class="pick-strip__inner">
             <view
-              v-for="item in wardrobe"
+              v-for="item in filteredPickWardrobe"
               :key="item.id"
               class="pick pressable"
               :class="{ 'is-active': logForm.itemIds.includes(item.id) }"
@@ -156,6 +178,9 @@
         </scroll-view>
         <view v-if="wardrobe.length === 0" class="pick-empty">
           <text class="muted-text">衣橱还没有单品，先去「衣橱」录入吧</text>
+        </view>
+        <view v-else-if="filteredPickWardrobe.length === 0" class="pick-empty">
+          <text class="muted-text">该分类下暂无单品</text>
         </view>
       </view>
 
@@ -210,8 +235,8 @@
       <text v-if="logTip" class="hint-text">{{ logTip }}</text>
 
       <template #footer>
-        <view class="btn-dark pressable" :class="{ 'btn-disabled': saving }" @tap="createLog">
-          保存记录
+        <view class="btn-dark pressable" :class="{ 'btn-disabled': saving }" @tap="submitLog">
+          {{ editingLogId ? '保存修改' : '保存记录' }}
         </view>
       </template>
     </BottomSheet>
@@ -230,11 +255,13 @@ import EmptyState from '../../components/EmptyState.vue';
 import FloatingTabBar from '../../components/FloatingTabBar.vue';
 import { requestData } from '../../api/storage-adapter';
 import {
+  CATEGORY_OPTIONS,
   OCCASION_LABELS,
   OCCASION_OPTIONS,
   OCCASION_TONES,
   WEATHER_LABELS,
   WEATHER_OPTIONS,
+  type Category,
   type Occasion,
   type OotdCreateInput,
   type OotdLog,
@@ -267,8 +294,21 @@ const wardrobe = ref<WardrobeItem[]>([]);
 const outfits = ref<Outfit[]>([]);
 
 const logSheet = ref(false);
+const editingLogId = ref<string | null>(null);
+const pickCategory = ref<Category | ''>('');
 const saving = ref(false);
 const logTip = ref('');
+
+const pickCategoryChips: { value: Category | ''; label: string }[] = [
+  { value: '', label: '全部' },
+  ...CATEGORY_OPTIONS
+];
+
+const filteredPickWardrobe = computed(() =>
+  pickCategory.value
+    ? wardrobe.value.filter((item) => item.category === pickCategory.value)
+    : wardrobe.value
+);
 
 const logForm = reactive({
   outfitId: '',
@@ -362,6 +402,8 @@ function onCellTap(cell: DayCell): void {
 }
 
 function resetLogForm(): void {
+  editingLogId.value = null;
+  pickCategory.value = '';
   logForm.outfitId = '';
   logForm.itemIds = [];
   logForm.occasion = 'commute';
@@ -374,6 +416,24 @@ function resetLogForm(): void {
 function openLogSheet(): void {
   resetLogForm();
   logSheet.value = true;
+}
+
+function openEditLogSheet(log: OotdLog): void {
+  editingLogId.value = log.id;
+  pickCategory.value = '';
+  logForm.outfitId = log.outfitId ?? '';
+  logForm.itemIds = [...log.itemIds];
+  logForm.occasion = log.occasion;
+  logForm.mood = log.mood ?? '';
+  logForm.weatherCondition = log.weatherCondition;
+  logForm.temperatureC = log.temperatureC === null ? '' : String(log.temperatureC);
+  logTip.value = '';
+  logSheet.value = true;
+}
+
+function closeLogSheet(): void {
+  logSheet.value = false;
+  editingLogId.value = null;
 }
 
 function selectOutfit(outfitId: string): void {
@@ -393,7 +453,7 @@ function toggleItem(itemId: string): void {
   }
 }
 
-async function createLog(): Promise<void> {
+async function submitLog(): Promise<void> {
   if (saving.value) return;
   if (logForm.itemIds.length === 0 && !logForm.outfitId) {
     logTip.value = '请至少点选 1 件单品，或套用一个搭配方案';
@@ -413,10 +473,15 @@ async function createLog(): Promise<void> {
 
   saving.value = true;
   try {
-    await requestData<OotdLog>('/api/ootd', { method: 'POST', body: payload });
+    if (editingLogId.value) {
+      await requestData<OotdLog>(`/api/ootd/${editingLogId.value}`, { method: 'PUT', body: payload });
+      showToast('穿搭已更新，穿着次数已同步', 'success');
+    } else {
+      await requestData<OotdLog>('/api/ootd', { method: 'POST', body: payload });
+      showToast('已记录，单品穿着次数已同步 +1', 'success');
+    }
     logSheet.value = false;
     resetLogForm();
-    showToast('已记录，单品穿着次数已同步 +1', 'success');
     await Promise.all([loadMonth(), loadRefs()]);
   } catch (err) {
     logTip.value = (err as Error).message;
@@ -620,6 +685,23 @@ onShow(() => {
   width: 2rpx;
   margin-top: 12rpx;
   background-color: var(--border-hairline);
+}
+
+.ootd__actions {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.pick-cats {
+  width: 100%;
+  margin-bottom: 14rpx;
+}
+
+.pick-cats__inner {
+  display: inline-flex;
+  gap: 12rpx;
+  padding-bottom: 4rpx;
 }
 
 .ootd__body {

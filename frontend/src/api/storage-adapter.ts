@@ -376,15 +376,90 @@ function compressBlobToDataUrl(tempPath: string): Promise<string> {
   });
 }
 
+function pickImageViaNativeInput(): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.style.position = 'fixed';
+    input.style.left = '-9999px';
+    input.style.opacity = '0';
+    let settled = false;
+    let focusTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const cleanup = (): void => {
+      if (focusTimer !== null) {
+        clearTimeout(focusTimer);
+        focusTimer = null;
+      }
+      window.removeEventListener('focus', onWindowReturn);
+      document.removeEventListener('visibilitychange', onVisibilityReturn);
+      if (input.parentNode) input.parentNode.removeChild(input);
+    };
+
+    const failCancel = (): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error('已取消选择图片'));
+    };
+
+    const onWindowReturn = (): void => {
+      if (settled) return;
+      if (focusTimer !== null) clearTimeout(focusTimer);
+      focusTimer = setTimeout(() => {
+        if (!settled && (!input.files || input.files.length === 0)) {
+          failCancel();
+        }
+      }, 650);
+    };
+
+    const onVisibilityReturn = (): void => {
+      if (document.visibilityState === 'visible') onWindowReturn();
+    };
+
+    input.addEventListener('cancel', failCancel);
+    input.addEventListener('change', () => {
+      if (settled) return;
+      const file = input.files?.[0];
+      if (!file) {
+        failCancel();
+        return;
+      }
+      settled = true;
+      cleanup();
+      const blobUrl = URL.createObjectURL(file);
+      void compressBlobToDataUrl(blobUrl).then(
+        (dataUrl) => {
+          URL.revokeObjectURL(blobUrl);
+          resolve(dataUrl);
+        },
+        (err) => {
+          URL.revokeObjectURL(blobUrl);
+          reject(err);
+        }
+      );
+    });
+
+    window.addEventListener('focus', onWindowReturn);
+    document.addEventListener('visibilitychange', onVisibilityReturn);
+    document.body.appendChild(input);
+    input.click();
+  });
+}
+
 /**
  * 选图并持久化：
  * - H5 开发态：走现有 `chooseAndUploadImage()`（后端 `/api/uploads`）；
- * - Capacitor Android APK：压缩为本地 Data URL 持久化；
+ * - Capacitor Android APK：使用可控原生 `<input type="file">` 监听取消/回焦，压缩为 Data URL 持久化；
  * - HBuilderX 5+ APK：`uni.chooseImage` + `uni.saveFile`。
  */
 export function chooseAndSaveImage(): Promise<string> {
   if (!isOfflineMode()) {
     return chooseAndUploadImage();
+  }
+  if (typeof plus === 'undefined' && typeof document !== 'undefined') {
+    return pickImageViaNativeInput();
   }
   return new Promise<string>((resolve, reject) => {
     uni.chooseImage({
@@ -956,7 +1031,7 @@ function hydrateOutfit(db: LocalDb, outfit: Outfit): Outfit {
   return { ...outfit, canvasItems, missingItemIds };
 }
 
-async function offlineRequest<T>(path: string, options: RequestOptions): Promise<T> {
+export async function offlineRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = options.method ?? 'GET';
   const { pathname, query } = parsePath(path);
   const body = (options.body ?? {}) as Record<string, unknown>;
@@ -1192,6 +1267,56 @@ async function offlineRequest<T>(path: string, options: RequestOptions): Promise
   }
 
   const ootdId = matchId(pathname, '/api/ootd/');
+  if (ootdId && method === 'PUT') {
+    const existing = db.ootd.find((l) => l.id === ootdId);
+    if (!existing) throw new Error('穿搭记录不存在');
+    const input = body as Partial<OotdCreateInput>;
+    const oldItemIds = [...existing.itemIds];
+    const nextOutfitId = input.outfitId !== undefined ? input.outfitId : existing.outfitId;
+    const merged = new Set<string>(input.itemIds ?? oldItemIds);
+    if (nextOutfitId) {
+      const outfit = db.outfits.find((o) => o.id === nextOutfitId);
+      if (!outfit) throw new Error('关联的搭配方案不存在');
+      if (input.outfitId !== undefined) {
+        for (const c of outfit.canvasItems) merged.add(c.itemId);
+      }
+    }
+    const valid = new Set(db.wardrobe.map((w) => w.id));
+    const finalItemIds = Array.from(merged).filter((id) => valid.has(id));
+    if (finalItemIds.length === 0) throw new Error('至少需要包含 1 件有效衣橱单品');
+
+    const oldSet = new Set(oldItemIds);
+    const newSet = new Set(finalItemIds);
+    const removed = oldItemIds.filter((id) => !newSet.has(id));
+    const added = finalItemIds.filter((id) => !oldSet.has(id));
+
+    existing.outfitId = nextOutfitId ?? null;
+    existing.itemIds = finalItemIds;
+    if (input.occasion) existing.occasion = input.occasion;
+    if (input.mood !== undefined) existing.mood = input.mood ?? null;
+    if (input.notes !== undefined) existing.notes = input.notes ?? null;
+    if (input.weatherCondition !== undefined) existing.weatherCondition = input.weatherCondition ?? null;
+    if (input.temperatureC !== undefined) existing.temperatureC = input.temperatureC ?? null;
+
+    const ts = nowIso();
+    for (const itemId of removed) {
+      const target = db.wardrobe.find((w) => w.id === itemId);
+      if (!target) continue;
+      target.wearCount = Math.max(0, target.wearCount - 1);
+      target.lastWornAt = recalcLastWorn(db, itemId);
+      target.updatedAt = ts;
+    }
+    for (const itemId of added) {
+      const target = db.wardrobe.find((w) => w.id === itemId);
+      if (!target) continue;
+      target.wearCount += 1;
+      target.lastWornAt = recalcLastWorn(db, itemId);
+      target.updatedAt = ts;
+    }
+    await writeDb(db);
+    return existing as unknown as T;
+  }
+
   if (ootdId && method === 'DELETE') {
     const existing = db.ootd.find((l) => l.id === ootdId);
     if (!existing) throw new Error('穿搭记录不存在');

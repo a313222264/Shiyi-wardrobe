@@ -114,7 +114,7 @@
     </view>
 
     <!-- 录入单品 BottomSheet -->
-    <BottomSheet :visible="addVisible" title="录入单品" @close="addVisible = false">
+    <BottomSheet :visible="addVisible" title="录入单品" @close="closeAddSheet">
       <view class="upload" @tap="pickImage">
         <view v-if="!form.originalImageUrl" class="upload__empty">
           <view class="upload__badge">
@@ -259,8 +259,40 @@
     <BottomSheet :visible="detailVisible" :title="detail ? detail.name : '单品详情'" @close="closeDetail">
       <view v-if="detail">
         <view class="detail-media checkerboard">
-          <image class="detail-img cutout-shadow" :src="resolveItemImage(detail)" mode="aspectFit" />
+          <image
+            class="detail-img cutout-shadow"
+            :src="resolveImageUrl(editForm.cutoutImageUrl || editForm.originalImageUrl)"
+            mode="aspectFit"
+          />
         </view>
+
+        <view class="ai-actions" style="margin-bottom: 14rpx">
+          <view class="btn-soft pressable ai-actions__btn" :class="{ 'btn-disabled': detailBusy }" @tap="pickDetailImage">
+            更换照片
+          </view>
+          <view
+            class="btn-soft pressable ai-actions__btn"
+            :class="{ 'btn-disabled': !editForm.originalImageUrl || detailBusy }"
+            @tap="runDetailCutout"
+          >
+            一键抠图
+          </view>
+          <view
+            class="btn-soft pressable ai-actions__btn"
+            :class="{ 'btn-disabled': !editForm.originalImageUrl || detailBusy }"
+            @tap="runDetailClothesOnly"
+          >
+            去人只留衣
+          </view>
+          <view
+            class="btn-soft pressable ai-actions__btn"
+            :class="{ 'btn-disabled': !editForm.originalImageUrl || detailBusy }"
+            @tap="openDetailEraser"
+          >
+            手动橡皮擦
+          </view>
+        </view>
+        <view v-if="detailStatusTip" class="status-tip">{{ detailStatusTip }}</view>
 
         <view class="detail-facts">
           <view class="fact">
@@ -357,8 +389,8 @@
 
     <CutoutEraserSheet
       :visible="eraserVisible"
-      :image-url="form.cutoutImageUrl || form.originalImageUrl"
-      :original-image-url="form.originalImageUrl"
+      :image-url="eraserImageUrl"
+      :original-image-url="eraserOriginalImageUrl"
       @close="eraserVisible = false"
       @applied="onEraserApplied"
     />
@@ -415,9 +447,12 @@ const keyword = ref('');
 
 const addVisible = ref(false);
 const eraserVisible = ref(false);
+const eraserTarget = ref<'add' | 'detail'>('add');
 const submitting = ref(false);
 const busy = ref(false);
+const detailBusy = ref(false);
 const statusTip = ref('');
+const detailStatusTip = ref('');
 
 const detailVisible = ref(false);
 const detail = ref<WardrobeItem | null>(null);
@@ -439,8 +474,20 @@ const editForm = reactive({
   color: '',
   price: '0',
   wearCount: '0',
-  seasons: ['spring', 'autumn'] as Season[]
+  seasons: ['spring', 'autumn'] as Season[],
+  originalImageUrl: '',
+  cutoutImageUrl: ''
 });
+
+const eraserImageUrl = computed(() =>
+  eraserTarget.value === 'detail'
+    ? editForm.cutoutImageUrl || editForm.originalImageUrl
+    : form.cutoutImageUrl || form.originalImageUrl
+);
+
+const eraserOriginalImageUrl = computed(() =>
+  eraserTarget.value === 'detail' ? editForm.originalImageUrl : form.originalImageUrl
+);
 
 const categoryChips: { value: Category | ''; label: string }[] = [
   { value: '', label: '全部' },
@@ -556,7 +603,13 @@ function resetForm(): void {
 
 function openAddSheet(): void {
   resetForm();
+  busy.value = false;
   addVisible.value = true;
+}
+
+function closeAddSheet(): void {
+  addVisible.value = false;
+  busy.value = false;
 }
 
 function selectColor(swatch: { name: string; hex: string }): void {
@@ -645,10 +698,16 @@ async function runClothesOnly(): Promise<void> {
 
 function openEraser(): void {
   if (!form.originalImageUrl || busy.value) return;
+  eraserTarget.value = 'add';
   eraserVisible.value = true;
 }
 
 function onEraserApplied(url: string): void {
+  if (eraserTarget.value === 'detail') {
+    editForm.cutoutImageUrl = url;
+    detailStatusTip.value = '手动擦除微调已应用，记得点击底部「保存修改」';
+    return;
+  }
   form.cutoutImageUrl = url;
   statusTip.value = '手动擦除微调已应用';
 }
@@ -782,7 +841,83 @@ function openDetail(id: string): void {
   editForm.price = String(target.price);
   editForm.wearCount = String(target.wearCount);
   editForm.seasons = target.seasons.length > 0 ? [...target.seasons] : ['spring', 'autumn'];
+  editForm.originalImageUrl = target.originalImageUrl;
+  editForm.cutoutImageUrl = target.cutoutImageUrl ?? '';
+  detailBusy.value = false;
+  detailStatusTip.value = '';
   detailVisible.value = true;
+}
+
+async function pickDetailImage(): Promise<void> {
+  if (detailBusy.value) return;
+  detailBusy.value = true;
+  detailStatusTip.value = '正在选择新照片…';
+  try {
+    const url = await chooseAndSaveImage();
+    editForm.originalImageUrl = url;
+    editForm.cutoutImageUrl = '';
+    detailStatusTip.value = '已更换新照片，可点击「一键抠图」或直接「保存修改」';
+  } catch (err) {
+    detailStatusTip.value = (err as Error).message;
+  } finally {
+    detailBusy.value = false;
+  }
+}
+
+async function runDetailCutout(): Promise<void> {
+  if (!editForm.originalImageUrl || detailBusy.value) return;
+  detailBusy.value = true;
+  detailStatusTip.value = '正在重新抠图…';
+  try {
+    const res = await requestData<{ cutoutImageUrl: string; engine: string }>('/api/wardrobe/cutout', {
+      method: 'POST',
+      body: { imageUrl: editForm.originalImageUrl }
+    });
+    if (res.engine === 'ai') {
+      editForm.cutoutImageUrl = res.cutoutImageUrl;
+      detailStatusTip.value = '云端 AI 重新抠图完成，点击「保存修改」生效';
+      return;
+    }
+    try {
+      editForm.cutoutImageUrl = await runLocalOpenSourceCutout(editForm.originalImageUrl, (msg) => {
+        detailStatusTip.value = msg;
+      });
+      detailStatusTip.value = '本地开源 AI 重新抠图完成，点击「保存修改」生效';
+    } catch (aiErr) {
+      try {
+        editForm.cutoutImageUrl = await runFastCanvasCutout(editForm.originalImageUrl);
+      } catch {
+        editForm.cutoutImageUrl = res.cutoutImageUrl;
+      }
+      detailStatusTip.value = `已使用本地快速去底（${(aiErr as Error).message}）`;
+    }
+  } catch (err) {
+    detailStatusTip.value = (err as Error).message;
+  } finally {
+    detailBusy.value = false;
+  }
+}
+
+async function runDetailClothesOnly(): Promise<void> {
+  if (!editForm.originalImageUrl || detailBusy.value) return;
+  detailBusy.value = true;
+  detailStatusTip.value = '正在准备开源衣物提取模型…';
+  try {
+    editForm.cutoutImageUrl = await extractClothingOnly(editForm.originalImageUrl, (msg) => {
+      detailStatusTip.value = msg;
+    });
+    detailStatusTip.value = '去人只留衣完成！点击「保存修改」生效';
+  } catch (err) {
+    detailStatusTip.value = `去人只留衣失败：${(err as Error).message}`;
+  } finally {
+    detailBusy.value = false;
+  }
+}
+
+function openDetailEraser(): void {
+  if (!editForm.originalImageUrl || detailBusy.value) return;
+  eraserTarget.value = 'detail';
+  eraserVisible.value = true;
 }
 
 function toggleEditSeason(season: Season): void {
@@ -804,6 +939,8 @@ function stepWearCount(delta: number): void {
 
 function closeDetail(): void {
   detailVisible.value = false;
+  detailBusy.value = false;
+  detailStatusTip.value = '';
   detail.value = null;
 }
 
@@ -828,7 +965,9 @@ async function saveDetail(): Promise<void> {
         color: editForm.color.trim() || target.color,
         price: Number(editForm.price) || 0,
         wearCount: parsedWear,
-        seasons: editForm.seasons
+        seasons: editForm.seasons,
+        originalImageUrl: editForm.originalImageUrl || target.originalImageUrl,
+        cutoutImageUrl: editForm.cutoutImageUrl || null
       }
     });
     closeDetail();

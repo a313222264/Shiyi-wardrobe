@@ -338,3 +338,41 @@
 - 底部衣橱托盘补齐全部 8 个分组：`全部 / 上装 / 下装 / 连衣裙 / 外套 / 鞋履 / 包包 / 配饰`。
 - 新增 **一键杂志排版（`computeLookbookLayout`）**：根据画布上每件单品的品类（上装/下装/连衣裙/外套/鞋履/包包/配饰）自动计算不重叠的杂志风平铺坐标与缩放比例。
 - 新增 4 种画布氛围样式（`纯色` / `点阵网格` / `法式杂志框` / `奶油拍立得`）及可选的杂志风季节角标（`SPRING` / `SUMMER` / `AUTUMN` / `WINTER`）。
+
+
+---
+
+## 8. v1.1.0 迭代规范（AC-28 ~ AC-33）
+
+### 8.1 手动橡皮擦缩放与平移（AC-28）
+- `CutoutEraserSheet.vue` 支持 **1.0x ~ 4.0x 缩放** 与画布平移：
+  - 移动端支持**双指捏合缩放 + 双指拖动平移**，单指保持专注擦除/恢复原图不误触。
+  - 提供画布下方快捷按钮：**「缩小」「100% 复位」「放大」**，显示当前倍率。
+- 缩放后擦除落点与笔刷半径必须基于 `<canvas>` 实际屏幕边界精确换算，确保指哪擦哪、不偏移。
+
+### 8.2 选图与淘宝截图取消不卡死（AC-29）
+- `chooseAndSaveImage()` 与 `chooseAndUploadImage()` 在浏览器/Capacitor WebView 中改用可控的原生 `<input type="file">`，同时监听 `change`、`cancel` 与 `window.focus` / `visibilitychange` 回焦兜底，用户取消选图时 Promise 必须在有限时间内 cleanly reject（`'已取消选择图片'`），绝不悬空挂起。
+- 录入/详情弹窗关闭时同步清理 `busy` 状态，彻底杜绝按钮永久锁死。
+
+### 8.3 已存单品详情页更换图片与重新抠图（AC-30）
+- `PATCH /api/wardrobe/:id`（后端与前端离线层同构）支持更新 `originalImageUrl` 与 `cutoutImageUrl`。
+- 前端单品详情抽屉新增「更换照片」「一键抠图」「去人只留衣」「手动橡皮擦」4 项操作；用户可基于原图重新抠图、微调并点击「保存修改」持久化，不改图时保持原图不变。
+
+### 8.4 日历记录穿搭分类筛选单品（AC-31）
+- 日历页「记穿搭 / 修改穿搭」抽屉的选单品区域新增分类胶囊筛选（`全部 / 上装 / 下装 / 连衣裙 / 外套 / 鞋履 / 包袋 / 配饰`），切换分类不清空已勾选的其他分类单品。
+
+### 8.5 日历支持修改已记录的穿搭与穿着次数联动（AC-32）
+- 后端与前端离线层均新增 `PUT /api/ootd/:id`：
+  - 请求体可更新 `outfitId`、`itemIds`、`occasion`、`mood`、`notes`、`weatherCondition`、`temperatureC`；若传 `outfitId` 则自动合并该搭配单品并去重；最终 `itemIds` 不能为空（否则返回 `400 VALIDATION_ERROR`）；记录不存在返回 `404 NOT_FOUND`。
+  - **事务联动穿着次数**：对比旧 `itemIds` 与新 `itemIds`，被移除单品 `wearCount = Math.max(0, wearCount - 1)`，新增单品 `wearCount += 1`，且受影响单品全部重算 `lastWornAt` 与 `cpw`。
+- 前端日历当日 OOTD 卡片右上角新增「编辑」按钮，点击回填原记录并支持保存更新。
+
+### 8.6 莫兰迪浅色系皮肤主题（AC-33）
+- 新增 5 套低饱和莫兰迪浅色皮肤预设：
+  1. `cream`：**奶油燕麦**（默认）
+  2. `rose`：**干枯玫瑰粉**
+  3. `sage`：**鼠尾草抹茶绿**
+  4. `mist`：**海盐雾霾蓝**
+  5. `lavender`：**薰衣草芋泥紫**
+- 主题工具 `frontend/src/utils/theme.ts` 负责注册色板、动态写入根元素 CSS 变量（`--bg-canvas`、`--bg-surface`、`--bg-soft`、`--accent-*`、`--grad-cream`、`--grad-oat-rose`、`--text-primary`、`--text-secondary`）并持久化至本机存储；启动时自动恢复。
+- 「我的」页面新增「主题皮肤」卡片，展示 5 套色板预览与选中态，点击即时全站生效。

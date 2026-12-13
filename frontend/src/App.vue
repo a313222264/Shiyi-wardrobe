@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { onLaunch, onShow } from '@dcloudio/uni-app';
 import { hideNativeTabBar } from './utils/native';
+import { applyMorandiTheme, loadSavedThemeId } from './utils/theme';
 
 onLaunch(() => {
   // 自研悬浮胶囊 TabBar 接管导航，原生 TabBar 全程隐藏
   hideNativeTabBar();
+  applyMorandiTheme(loadSavedThemeId());
 });
 
 onShow(() => {
   hideNativeTabBar();
+  applyMorandiTheme(loadSavedThemeId());
 });
 </script>
 
@@ -17,7 +20,7 @@ onShow(() => {
  * 拾衣（Shiyi）设计系统 —— 韩系低饱和 ins 奶油风
  * 所有页面/组件共享以下 CSS 变量与原子类，禁止在各页面重复硬编码色值。
  */
-page {
+:root {
   /* 色彩体系 */
   --bg-canvas: #fbf8f3;
   --bg-surface: #ffffff;
@@ -60,6 +63,9 @@ page {
   /* 安全区 */
   --safe-top: var(--status-bar-height, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+page {
 
   background-color: var(--bg-canvas);
   color: var(--text-primary);
