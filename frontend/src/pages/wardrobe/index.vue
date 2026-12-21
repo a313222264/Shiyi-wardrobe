@@ -29,17 +29,12 @@
             <text class="hero__label">衣橱总价值</text>
             <text class="hero__amount num">¥{{ formatMoney(stats.totalValue) }}</text>
           </view>
-          <view class="hero__actions">
-            <view
-              class="hero__idle pressable"
-              :class="{ 'is-active': idleOnly }"
-              @tap="toggleIdle"
-            >
-              闲置 {{ stats.idleCount }} 件
-            </view>
-            <view class="hero__report pressable" @tap="reportVisible = true">
-              衣橱体检 →
-            </view>
+          <view
+            class="hero__idle pressable"
+            :class="{ 'is-active': idleOnly }"
+            @tap="toggleIdle"
+          >
+            闲置 {{ stats.idleCount }} 件
           </view>
         </view>
         <view class="hero__metrics">
@@ -55,6 +50,22 @@
             <text class="metric__val num">{{ wearRate }}%</text>
             <text class="metric__label">本月穿搭率</text>
           </view>
+        </view>
+      </view>
+
+      <!-- 快捷工具三列奶油卡片（舒展留白） -->
+      <view class="quick-dock">
+        <view class="quick-dock__item pressable" @tap="batchVisible = true">
+          <text class="quick-dock__title">批量入库</text>
+          <text class="quick-dock__sub">一次选多张</text>
+        </view>
+        <view class="quick-dock__item pressable" @tap="wishlistVisible = true">
+          <text class="quick-dock__title">心愿单</text>
+          <text class="quick-dock__sub">买前去试搭</text>
+        </view>
+        <view class="quick-dock__item pressable" @tap="reportVisible = true">
+          <text class="quick-dock__title">衣橱体检</text>
+          <text class="quick-dock__sub">色系与回本</text>
         </view>
       </view>
 
@@ -407,6 +418,18 @@
       @select-item="onReportSelectItem"
     />
 
+    <BatchImportSheet
+      :visible="batchVisible"
+      @close="batchVisible = false"
+      @imported="loadData"
+    />
+
+    <WishlistSheet
+      :visible="wishlistVisible"
+      @close="wishlistVisible = false"
+      @converted="loadData"
+    />
+
     <FloatingTabBar :active="0" />
   </view>
 </template>
@@ -417,8 +440,10 @@ import { onShow } from '@dcloudio/uni-app';
 import AppHeader from '../../components/AppHeader.vue';
 import AppIcon from '../../components/AppIcon.vue';
 import BottomSheet from '../../components/BottomSheet.vue';
+import BatchImportSheet from '../../components/BatchImportSheet.vue';
 import CutoutEraserSheet from '../../components/CutoutEraserSheet.vue';
 import WardrobeReportSheet from '../../components/WardrobeReportSheet.vue';
+import WishlistSheet from '../../components/WishlistSheet.vue';
 import EmptyState from '../../components/EmptyState.vue';
 import FloatingTabBar from '../../components/FloatingTabBar.vue';
 import WardrobeCard from '../../components/WardrobeCard.vue';
@@ -469,6 +494,8 @@ const detailStatusTip = ref('');
 
 const detailVisible = ref(false);
 const reportVisible = ref(false);
+const batchVisible = ref(false);
+const wishlistVisible = ref(false);
 const detail = ref<WardrobeItem | null>(null);
 
 function onReportSelectItem(id: string): void {
@@ -1065,20 +1092,34 @@ onShow(() => {
   gap: 24rpx;
 }
 
-.hero__actions {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 10rpx;
+.quick-dock {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16rpx;
+  margin-top: 22rpx;
 }
 
-.hero__report {
-  padding: 8rpx 20rpx;
-  border-radius: var(--radius-pill);
-  font-size: 22rpx;
+.quick-dock__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6rpx;
+  padding: 20rpx 12rpx;
+  border-radius: 24rpx;
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.quick-dock__title {
+  font-size: 24rpx;
   font-weight: 600;
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.72);
+}
+
+.quick-dock__sub {
+  font-size: 20rpx;
+  color: var(--text-muted);
 }
 
 .hero__value {

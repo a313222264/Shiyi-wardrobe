@@ -2,13 +2,18 @@
   <view class="canvas-page">
     <!-- 顶部透明悬浮工具栏 -->
     <view class="topbar">
-      <view class="pill pill--oat pressable" @tap="outfitSheet = true">
-        搭配册 · {{ outfits.length }}
+      <view class="topbar__left">
+        <view class="pill pill--oat pressable" @tap="outfitSheet = true">
+          搭配册 · {{ outfits.length }}
+        </view>
+        <view class="pill pill--ghost pressable" @tap="packingSheet = true">
+          行李箱
+        </view>
       </view>
       <view class="topbar__right">
         <view class="pill pill--ghost pressable" @tap="openCanvasPoster">海报</view>
         <view class="pill pill--ghost pressable" @tap="clearCanvas">清空</view>
-        <view class="pill pill--dark pressable" @tap="openSaveSheet">保存方案</view>
+        <view class="pill pill--dark pressable" @tap="openSaveSheet">保存</view>
       </view>
     </view>
 
@@ -260,6 +265,13 @@
       @close="posterVisible = false"
     />
 
+    <PackingListSheet
+      :visible="packingSheet"
+      :outfits="outfits"
+      :wardrobe="wardrobe"
+      @close="packingSheet = false"
+    />
+
     <FloatingTabBar :active="1" />
   </view>
 </template>
@@ -271,6 +283,7 @@ import AppIcon from '../../components/AppIcon.vue';
 import BottomSheet from '../../components/BottomSheet.vue';
 import EmptyState from '../../components/EmptyState.vue';
 import FloatingTabBar from '../../components/FloatingTabBar.vue';
+import PackingListSheet from '../../components/PackingListSheet.vue';
 import PosterPreviewSheet from '../../components/PosterPreviewSheet.vue';
 import { requestData } from '../../api/storage-adapter';
 import { createCanvasStore, type CanvasItemState } from '../../stores/canvas';
@@ -290,6 +303,7 @@ import {
 import type { IconName } from '../../utils/icons';
 import { computeLookbookLayout } from '../../utils/lookbook-layout';
 import { renderOutfitPoster } from '../../utils/poster-renderer';
+import { takePendingWishlistTry, type WishlistItem } from '../../utils/wishlist-store';
 import { resolveItemImage } from '../../utils/media';
 import {
   confirmDialog,
@@ -314,8 +328,10 @@ const stageStyle = ref<'clean' | 'editorial' | 'polaroid'>('clean');
 
 const saveSheet = ref(false);
 const outfitSheet = ref(false);
+const packingSheet = ref(false);
 const posterVisible = ref(false);
 const posterImageUrl = ref('');
+const wishlistNodes = ref<Record<string, WishlistItem>>({});
 
 async function openCanvasPoster(): Promise<void> {
   if (canvas.state.items.length === 0) {
@@ -428,6 +444,8 @@ function itemById(id: string): WardrobeItem | undefined {
 }
 
 function itemImage(id: string): string {
+  const wish = wishlistNodes.value[id];
+  if (wish) return wish.cutoutImageUrl || wish.imageUrl;
   const item = itemById(id);
   return item ? resolveItemImage(item) : '';
 }
@@ -737,10 +755,20 @@ function applyPendingItems(): void {
   showToast('已载入推荐方案，可在画布精修');
 }
 
+function applyPendingWishlistTry(): void {
+  const wish = takePendingWishlistTry();
+  if (!wish) return;
+  wishlistNodes.value[wish.id] = wish;
+  canvas.addItem(wish.id);
+  canvas.moveItem(wish.id, 50, 42);
+  showToast(`已载入心愿单「${wish.name}」试搭`);
+}
+
 onShow(() => {
   hideNativeTabBar();
   void loadAll().then(() => {
     applyPendingItems();
+    applyPendingWishlistTry();
   });
 });
 
@@ -777,17 +805,24 @@ onReady(() => {
   gap: 16rpx;
 }
 
+.topbar__left {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
 .topbar__right {
   display: flex;
   align-items: center;
-  gap: 16rpx;
+  gap: 10rpx;
 }
 
 .pill {
-  padding: 14rpx 28rpx;
+  padding: 12rpx 20rpx;
   border-radius: var(--radius-pill);
-  font-size: 24rpx;
+  font-size: 22rpx;
   font-weight: 600;
+  white-space: nowrap;
   box-shadow: 0 8rpx 24rpx rgba(74, 64, 58, 0.12);
 }
 

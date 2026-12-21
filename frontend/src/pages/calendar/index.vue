@@ -12,7 +12,7 @@
         <view class="month-bar__nav pressable" @tap="shiftMonth(1)">
           <AppIcon name="chevronRight" size="32rpx" />
         </view>
-        <view class="month-bar__today pressable" @tap="openMonthlyPoster">本月海报</view>
+        <view class="month-bar__poster pressable" @tap="openMonthlyPoster">海报</view>
         <view class="month-bar__today pressable" @tap="goToday">今天</view>
       </view>
 
@@ -564,18 +564,33 @@ onShow(() => {
 .month-bar__title {
   flex: 1;
   text-align: center;
-  font-size: 32rpx;
+  font-size: 30rpx;
+  white-space: nowrap;
   color: var(--text-primary);
   letter-spacing: 0.02em;
 }
 
+.month-bar__poster {
+  padding: 10rpx 20rpx;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-primary);
+  font-size: 22rpx;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .month-bar__today {
-  padding: 12rpx 26rpx;
+  padding: 10rpx 22rpx;
   border-radius: var(--radius-pill);
   background-color: var(--accent-oat);
   color: var(--accent-oat-ink);
   font-size: 22rpx;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* ---------- 月历网格 ---------- */

@@ -104,7 +104,7 @@
 
       <!-- 关于区 -->
       <view class="about">
-        <text class="about__version">拾衣 Shiyi v1.2.0 · 纯离线个人版</text>
+        <text class="about__version">拾衣 Shiyi v1.3.0 · 纯离线个人版</text>
         <text class="about__privacy">
           你的照片与 API Key 仅存储在你的手机本地，绝不上传第三方中转服务器
         </text>

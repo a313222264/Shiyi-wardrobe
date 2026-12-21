@@ -448,6 +448,77 @@ function pickImageViaNativeInput(): Promise<string> {
   });
 }
 
+export function chooseMultipleImages(maxCount = 9): Promise<string[]> {
+  if (typeof document === 'undefined') {
+    return Promise.reject(new Error('当前环境不支持批量选图'));
+  }
+  return new Promise<string[]>((resolve, reject) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.multiple = true;
+    input.style.position = 'fixed';
+    input.style.left = '-9999px';
+    input.style.opacity = '0';
+    let settled = false;
+    let focusTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const cleanup = (): void => {
+      if (focusTimer !== null) {
+        clearTimeout(focusTimer);
+        focusTimer = null;
+      }
+      window.removeEventListener('focus', onWindowReturn);
+      document.removeEventListener('visibilitychange', onVisibilityReturn);
+      if (input.parentNode) input.parentNode.removeChild(input);
+    };
+
+    const failCancel = (): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error('已取消选择图片'));
+    };
+
+    const onWindowReturn = (): void => {
+      if (settled) return;
+      if (focusTimer !== null) clearTimeout(focusTimer);
+      focusTimer = setTimeout(() => {
+        if (!settled && (!input.files || input.files.length === 0)) {
+          failCancel();
+        }
+      }, 650);
+    };
+
+    const onVisibilityReturn = (): void => {
+      if (document.visibilityState === 'visible') onWindowReturn();
+    };
+
+    input.addEventListener('cancel', failCancel);
+    input.addEventListener('change', () => {
+      if (settled) return;
+      const files = Array.from(input.files ?? []).slice(0, maxCount);
+      if (files.length === 0) {
+        failCancel();
+        return;
+      }
+      settled = true;
+      cleanup();
+      void Promise.all(
+        files.map((file) => {
+          const blobUrl = URL.createObjectURL(file);
+          return compressBlobToDataUrl(blobUrl).finally(() => URL.revokeObjectURL(blobUrl));
+        })
+      ).then(resolve, reject);
+    });
+
+    window.addEventListener('focus', onWindowReturn);
+    document.addEventListener('visibilitychange', onVisibilityReturn);
+    document.body.appendChild(input);
+    input.click();
+  });
+}
+
 /**
  * 选图并持久化：
  * - H5 开发态：走现有 `chooseAndUploadImage()`（后端 `/api/uploads`）；
