@@ -12,6 +12,7 @@
         <view class="month-bar__nav pressable" @tap="shiftMonth(1)">
           <AppIcon name="chevronRight" size="32rpx" />
         </view>
+        <view class="month-bar__today pressable" @tap="openMonthlyPoster">本月海报</view>
         <view class="month-bar__today pressable" @tap="goToday">今天</view>
       </view>
 
@@ -241,6 +242,14 @@
       </template>
     </BottomSheet>
 
+    <PosterPreviewSheet
+      :visible="posterVisible"
+      :title="`${monthTitle(viewYear, viewMonth)} 九宫格海报`"
+      :image-url="posterImageUrl"
+      :filename="`shiyi-ootd-${viewYear}-${pad2(viewMonth)}.png`"
+      @close="posterVisible = false"
+    />
+
     <FloatingTabBar :active="2" />
   </view>
 </template>
@@ -253,6 +262,7 @@ import AppIcon from '../../components/AppIcon.vue';
 import BottomSheet from '../../components/BottomSheet.vue';
 import EmptyState from '../../components/EmptyState.vue';
 import FloatingTabBar from '../../components/FloatingTabBar.vue';
+import PosterPreviewSheet from '../../components/PosterPreviewSheet.vue';
 import { requestData } from '../../api/storage-adapter';
 import {
   CATEGORY_OPTIONS,
@@ -271,6 +281,7 @@ import {
 } from '../../types/models';
 import { monthTitle, pad2, shortDateLabel, todayKey } from '../../utils/format';
 import { resolveItemImage } from '../../utils/media';
+import { buildMonthlyPosterCells, renderMonthlyPoster } from '../../utils/poster-renderer';
 import { confirmDialog, hideNativeTabBar, showToast } from '../../utils/native';
 
 interface DayCell {
@@ -294,6 +305,26 @@ const wardrobe = ref<WardrobeItem[]>([]);
 const outfits = ref<Outfit[]>([]);
 
 const logSheet = ref(false);
+const posterVisible = ref(false);
+const posterImageUrl = ref('');
+
+async function openMonthlyPoster(): Promise<void> {
+  if (monthLogs.value.length === 0) {
+    showToast('本月还没有穿搭记录，先去记几套吧');
+    return;
+  }
+  try {
+    const cells = buildMonthlyPosterCells(monthLogs.value, wardrobe.value);
+    posterImageUrl.value = await renderMonthlyPoster({
+      monthLabel: monthTitle(viewYear.value, viewMonth.value),
+      totalCount: monthLogs.value.length,
+      cells
+    });
+    posterVisible.value = true;
+  } catch (err) {
+    showToast(`生成月度海报失败：${(err as Error).message}`);
+  }
+}
 const editingLogId = ref<string | null>(null);
 const pickCategory = ref<Category | ''>('');
 const saving = ref(false);

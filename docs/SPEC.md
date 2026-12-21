@@ -376,3 +376,33 @@
   5. `lavender`：**薰衣草芋泥紫**
 - 主题工具 `frontend/src/utils/theme.ts` 负责注册色板、动态写入根元素 CSS 变量（`--bg-canvas`、`--bg-surface`、`--bg-soft`、`--accent-*`、`--grad-cream`、`--grad-oat-rose`、`--text-primary`、`--text-secondary`）并持久化至本机存储；启动时自动恢复。
 - 「我的」页面新增「主题皮肤」卡片，展示 5 套色板预览与选中态，点击即时全站生效。
+
+
+---
+
+## 9. v1.2.0 迭代规范（AC-34 ~ AC-36）
+
+### 9.1 一键导出 / 导入衣橱备份（AC-34）
+- 后端与前端离线层同构提供：
+  - `GET /api/backup/export`：返回版本化备份快照 `{ version: 1, exportedAt, app: 'shiyi', data: { profile, wardrobe, outfits, ootd } }`。
+  - **安全约束**：备份快照**严禁包含任何 AI API Key / BaseURL 明文**，避免用户分享或迁移备份文件时泄露密钥。
+  - `POST /api/backup/import`：接收 `{ mode: 'merge' | 'replace', backup }`。
+    - `replace`：清空现有衣橱/搭配/日历数据并全量还原备份（用于换机或切换正式签名无损迁移）。
+    - `merge`：保留现有数据，仅补充备份中不存在的新 ID 单品、搭配与 OOTD 记录。
+    - 非法结构或未知版本返回 `400 VALIDATION_ERROR`，不破坏现有数据。
+- 前端「我的」页面新增「数据备份与换机迁移」卡片，支持一键导出 `.shiyi.json` 文件与选择备份文件恢复（可选合并/覆盖）。
+
+### 9.2 衣橱可视化体检报告（AC-35）
+- 纯函数 `buildWardrobeReport(items: WardrobeItem[])` 计算：
+  - `totalCount`、`totalValue`、`averageCpw`、`idleCount`、`paybackRate`（穿着次数 `>= 3` 的单品占比，0–100 整数）。
+  - `colorStats`：按单品颜色名称聚合件数与占比（降序，最多展示前 6 组 + 其余归为「其他」），附带展示色值 `hex`。
+  - `categoryStats`：按分类聚合件数、总花费与花费占比（降序）。
+  - `bestValueTop`：按 CPW 升序取前 3 件（仅统计 `price > 0 && wearCount > 0`）。
+  - `priciestIdleTop`：按单价降序取前 3 件闲置单品（`isIdle === true && price > 0`）。
+- 前端「衣橱」页资产总览卡新增「衣橱体检 →」入口，点击弹出可视化体检报告抽屉。
+
+### 9.3 杂志感 OOTD 海报 & 月度九宫格导出（AC-36）
+- 纯渲染模块 `poster-renderer.ts` 使用原生 HTML5 Canvas 生成 `1080×1440` 高清 PNG 海报：
+  - **搭配画布杂志海报**：渲染当前莫兰迪/奶油背景、画布上的所有单品图层（含位置/缩放/旋转/层级）、搭配名称、季节/场合胶囊、单品总价与底部 `拾衣 · Shiyi` 精致角标。
+  - **月度 OOTD 九宫格复盘海报**：渲染当月最多 9 套打卡记录（日期、代表单品图、场合标签与本月总打卡套数），支持空月份优雅提示。
+- 新增通用预览弹窗 `PosterPreviewSheet.vue`，展示高清预览图并提供「保存到本地」一键下载能力；入口分别位于「搭配」页与「日历」页。

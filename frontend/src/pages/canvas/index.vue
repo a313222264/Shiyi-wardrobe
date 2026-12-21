@@ -6,6 +6,7 @@
         搭配册 · {{ outfits.length }}
       </view>
       <view class="topbar__right">
+        <view class="pill pill--ghost pressable" @tap="openCanvasPoster">海报</view>
         <view class="pill pill--ghost pressable" @tap="clearCanvas">清空</view>
         <view class="pill pill--dark pressable" @tap="openSaveSheet">保存方案</view>
       </view>
@@ -251,6 +252,14 @@
       />
     </BottomSheet>
 
+    <PosterPreviewSheet
+      :visible="posterVisible"
+      title="搭配杂志海报"
+      :image-url="posterImageUrl"
+      filename="shiyi-lookbook.png"
+      @close="posterVisible = false"
+    />
+
     <FloatingTabBar :active="1" />
   </view>
 </template>
@@ -262,6 +271,7 @@ import AppIcon from '../../components/AppIcon.vue';
 import BottomSheet from '../../components/BottomSheet.vue';
 import EmptyState from '../../components/EmptyState.vue';
 import FloatingTabBar from '../../components/FloatingTabBar.vue';
+import PosterPreviewSheet from '../../components/PosterPreviewSheet.vue';
 import { requestData } from '../../api/storage-adapter';
 import { createCanvasStore, type CanvasItemState } from '../../stores/canvas';
 import {
@@ -279,6 +289,7 @@ import {
 } from '../../types/models';
 import type { IconName } from '../../utils/icons';
 import { computeLookbookLayout } from '../../utils/lookbook-layout';
+import { renderOutfitPoster } from '../../utils/poster-renderer';
 import { resolveItemImage } from '../../utils/media';
 import {
   confirmDialog,
@@ -303,6 +314,27 @@ const stageStyle = ref<'clean' | 'editorial' | 'polaroid'>('clean');
 
 const saveSheet = ref(false);
 const outfitSheet = ref(false);
+const posterVisible = ref(false);
+const posterImageUrl = ref('');
+
+async function openCanvasPoster(): Promise<void> {
+  if (canvas.state.items.length === 0) {
+    showToast('先从下方衣橱点几件衣服放到画布上吧');
+    return;
+  }
+  try {
+    posterImageUrl.value = await renderOutfitPoster({
+      title: outfitName.value.trim() || '今日灵感穿搭',
+      subtitle: `${OCCASION_LABELS[occasion.value]} · ${new Date().toISOString().slice(0, 10)}`,
+      backgroundColor: canvas.state.backgroundColor,
+      canvasItems: canvas.state.items,
+      wardrobe: wardrobe.value
+    });
+    posterVisible.value = true;
+  } catch (err) {
+    showToast(`生成海报失败：${(err as Error).message}`);
+  }
+}
 const outfitName = ref('');
 const occasion = ref<Occasion>('commute');
 const seasons = ref<Season[]>(['spring', 'autumn']);

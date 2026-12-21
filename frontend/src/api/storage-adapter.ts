@@ -1469,6 +1469,69 @@ export async function offlineRequest<T>(path: string, options: RequestOptions = 
     } as unknown as T;
   }
 
+  // ---- 数据备份与换机迁移（绝不导出任何 AI API Key） ----
+  if (pathname === '/api/backup/export' && method === 'GET') {
+    return {
+      version: 1,
+      app: 'shiyi',
+      exportedAt: nowIso(),
+      data: {
+        profile: db.profile,
+        wardrobe: db.wardrobe,
+        outfits: db.outfits,
+        ootd: db.ootd
+      }
+    } as unknown as T;
+  }
+
+  if (pathname === '/api/backup/import' && method === 'POST') {
+    const mode = body.mode === 'replace' ? 'replace' : body.mode === 'merge' ? 'merge' : null;
+    const backup = body.backup as {
+      version?: unknown;
+      app?: unknown;
+      data?: {
+        profile?: UserProfile;
+        wardrobe?: WardrobeItem[];
+        outfits?: Outfit[];
+        ootd?: OotdLog[];
+      };
+    } | null;
+    if (!mode || !backup || backup.version !== 1 || backup.app !== 'shiyi' || !backup.data || !Array.isArray(backup.data.wardrobe)) {
+      throw new Error('备份文件格式无效或版本不兼容');
+    }
+    const incomingWardrobe = backup.data.wardrobe;
+    const incomingOutfits = Array.isArray(backup.data.outfits) ? backup.data.outfits : [];
+    const incomingOotd = Array.isArray(backup.data.ootd) ? backup.data.ootd : [];
+    if (mode === 'replace') {
+      db.wardrobe = [...incomingWardrobe];
+      db.outfits = [...incomingOutfits];
+      db.ootd = [...incomingOotd];
+      if (backup.data.profile) {
+        db.profile = { ...db.profile, ...backup.data.profile, updatedAt: nowIso() };
+      }
+    } else {
+      const existingW = new Set(db.wardrobe.map((w) => w.id));
+      for (const w of incomingWardrobe) {
+        if (w.id && !existingW.has(w.id)) db.wardrobe.push(w);
+      }
+      const existingO = new Set(db.outfits.map((o) => o.id));
+      for (const o of incomingOutfits) {
+        if (o.id && !existingO.has(o.id)) db.outfits.push(o);
+      }
+      const existingL = new Set(db.ootd.map((l) => l.id));
+      for (const l of incomingOotd) {
+        if (l.id && !existingL.has(l.id)) db.ootd.push(l);
+      }
+    }
+    await writeDb(db);
+    return {
+      mode,
+      wardrobeCount: db.wardrobe.length,
+      outfitCount: db.outfits.length,
+      ootdCount: db.ootd.length
+    } as unknown as T;
+  }
+
   throw new Error(`离线模式暂不支持该接口：${method} ${pathname}`);
 }
 

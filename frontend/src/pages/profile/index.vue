@@ -80,9 +80,31 @@
         </view>
       </view>
 
+      <!-- 数据备份与换机迁移 -->
+      <view class="group">
+        <text class="group__title">数据备份与换机迁移（不含 API Key，安全分享）</text>
+        <view class="backup-card surface-card">
+          <text class="backup-card__desc">
+            支持一键导出全部衣橱单品、透明抠图、搭配方案与穿搭日历，换新手机或升级正式签名版可无损还原。
+          </text>
+          <view class="backup-actions">
+            <view class="btn-dark pressable backup-btn" :class="{ 'btn-disabled': backupBusy }" @tap="exportBackup">
+              导出备份
+            </view>
+            <view class="btn-soft pressable backup-btn" :class="{ 'btn-disabled': backupBusy }" @tap="importBackup('merge')">
+              合并导入
+            </view>
+            <view class="btn-soft pressable backup-btn" :class="{ 'btn-disabled': backupBusy }" @tap="importBackup('replace')">
+              覆盖恢复
+            </view>
+          </view>
+          <text v-if="backupTip" class="hint-text" style="display: block; margin-top: 12rpx">{{ backupTip }}</text>
+        </view>
+      </view>
+
       <!-- 关于区 -->
       <view class="about">
-        <text class="about__version">拾衣 Shiyi v1.1.0 · 纯离线个人版</text>
+        <text class="about__version">拾衣 Shiyi v1.2.0 · 纯离线个人版</text>
         <text class="about__privacy">
           你的照片与 API Key 仅存储在你的手机本地，绝不上传第三方中转服务器
         </text>
@@ -361,11 +383,78 @@ const aiPublic = reactive<AiSettingsPublic>({
 
 const activeThemeId = ref<MorandiThemeId>(loadSavedThemeId());
 const activeTheme = computed(() => getThemeById(activeThemeId.value));
+const backupBusy = ref(false);
+const backupTip = ref('');
 
 function selectTheme(id: MorandiThemeId): void {
   activeThemeId.value = id;
   const applied = applyMorandiTheme(id);
   showToast(`已切换「${applied.name}」皮肤`, 'success');
+}
+
+async function exportBackup(): Promise<void> {
+  if (backupBusy.value) return;
+  backupBusy.value = true;
+  backupTip.value = '正在打包衣橱备份…';
+  try {
+    const snapshot = await requestData<Record<string, unknown>>('/api/backup/export');
+    const json = JSON.stringify(snapshot, null, 2);
+    const filename = `shiyi-backup-${new Date().toISOString().slice(0, 10)}.shiyi.json`;
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    backupTip.value = `已导出备份文件 ${filename}（不含 API Key，可安心保存）`;
+    showToast('备份已导出', 'success');
+  } catch (err) {
+    backupTip.value = `导出失败：${(err as Error).message}`;
+  } finally {
+    backupBusy.value = false;
+  }
+}
+
+function importBackup(mode: 'merge' | 'replace'): void {
+  if (backupBusy.value || typeof document === 'undefined') return;
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,.shiyi.json,application/json';
+  input.style.display = 'none';
+  input.addEventListener('change', () => {
+    const file = input.files?.[0];
+    if (input.parentNode) input.parentNode.removeChild(input);
+    if (!file) return;
+    backupBusy.value = true;
+    backupTip.value = '正在解析并恢复备份…';
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const parsed = JSON.parse(String(reader.result ?? '')) as Record<string, unknown>;
+        const res = await requestData<{ wardrobeCount: number; outfitCount: number; ootdCount: number }>(
+          '/api/backup/import',
+          { method: 'POST', body: { mode, backup: parsed } }
+        );
+        backupTip.value = `${mode === 'replace' ? '覆盖恢复' : '合并导入'}成功：衣橱 ${res.wardrobeCount} 件、搭配 ${res.outfitCount} 套、日历 ${res.ootdCount} 条`;
+        showToast('衣橱数据恢复成功', 'success');
+        await loadAll();
+      } catch (err) {
+        backupTip.value = `导入失败：${(err as Error).message}`;
+      } finally {
+        backupBusy.value = false;
+      }
+    };
+    reader.onerror = () => {
+      backupTip.value = '读取备份文件失败';
+      backupBusy.value = false;
+    };
+    reader.readAsText(file);
+  });
+  document.body.appendChild(input);
+  input.click();
 }
 
 const profileSheet = ref(false);
@@ -931,5 +1020,29 @@ onShow(() => {
   font-size: 22rpx;
   color: var(--text-secondary);
   text-align: center;
+}
+
+/* ---------- 数据备份卡片 ---------- */
+.backup-card {
+  padding: 24rpx;
+}
+
+.backup-card__desc {
+  display: block;
+  font-size: 22rpx;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  margin-bottom: 18rpx;
+}
+
+.backup-actions {
+  display: flex;
+  gap: 12rpx;
+}
+
+.backup-btn {
+  flex: 1;
+  height: 76rpx;
+  font-size: 24rpx;
 }
 </style>

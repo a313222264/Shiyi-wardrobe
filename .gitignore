@@ -19,6 +19,8 @@ backend/uploads/
 
 # Unrelated workspace personal notes
 AI提效接入方案-*.md
+AI编程可靠流程_*.md
+送货结算凭证*.md
 男频女主生存指南/
 
 # Large binary AI models & WASM runtimes (run `npm run fetch:models` to restore)

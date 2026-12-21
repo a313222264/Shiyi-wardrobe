@@ -13,6 +13,7 @@ import { registerOotdRoutes } from './routes/ootd.js';
 import { registerRecommendationRoutes } from './routes/recommendation.js';
 import { registerTryonRoutes } from './routes/tryon.js';
 import { registerProfileSettingsRoutes } from './routes/profile-settings.js';
+import { registerBackupRoutes } from './routes/backup.js';
 import { MAX_UPLOAD_BYTES } from './utils/security.js';
 
 export interface AppOptions {
@@ -78,6 +79,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   registerRecommendationRoutes(app, db, fetchImpl, nowFn);
   registerTryonRoutes(app, db, uploadDir, fetchImpl, nowFn);
   registerProfileSettingsRoutes(app, db, fetchImpl, nowFn);
+  registerBackupRoutes(app, db, nowFn);
 
   app.addHook('onClose', async () => {
     db.close();

@@ -29,12 +29,17 @@
             <text class="hero__label">衣橱总价值</text>
             <text class="hero__amount num">¥{{ formatMoney(stats.totalValue) }}</text>
           </view>
-          <view
-            class="hero__idle pressable"
-            :class="{ 'is-active': idleOnly }"
-            @tap="toggleIdle"
-          >
-            闲置 {{ stats.idleCount }} 件
+          <view class="hero__actions">
+            <view
+              class="hero__idle pressable"
+              :class="{ 'is-active': idleOnly }"
+              @tap="toggleIdle"
+            >
+              闲置 {{ stats.idleCount }} 件
+            </view>
+            <view class="hero__report pressable" @tap="reportVisible = true">
+              衣橱体检 →
+            </view>
           </view>
         </view>
         <view class="hero__metrics">
@@ -395,6 +400,13 @@
       @applied="onEraserApplied"
     />
 
+    <WardrobeReportSheet
+      :visible="reportVisible"
+      :items="items"
+      @close="reportVisible = false"
+      @select-item="onReportSelectItem"
+    />
+
     <FloatingTabBar :active="0" />
   </view>
 </template>
@@ -406,6 +418,7 @@ import AppHeader from '../../components/AppHeader.vue';
 import AppIcon from '../../components/AppIcon.vue';
 import BottomSheet from '../../components/BottomSheet.vue';
 import CutoutEraserSheet from '../../components/CutoutEraserSheet.vue';
+import WardrobeReportSheet from '../../components/WardrobeReportSheet.vue';
 import EmptyState from '../../components/EmptyState.vue';
 import FloatingTabBar from '../../components/FloatingTabBar.vue';
 import WardrobeCard from '../../components/WardrobeCard.vue';
@@ -455,7 +468,13 @@ const statusTip = ref('');
 const detailStatusTip = ref('');
 
 const detailVisible = ref(false);
+const reportVisible = ref(false);
 const detail = ref<WardrobeItem | null>(null);
+
+function onReportSelectItem(id: string): void {
+  reportVisible.value = false;
+  openDetail(id);
+}
 
 const form = reactive({
   name: '',
@@ -1044,6 +1063,22 @@ onShow(() => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 24rpx;
+}
+
+.hero__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10rpx;
+}
+
+.hero__report {
+  padding: 8rpx 20rpx;
+  border-radius: var(--radius-pill);
+  font-size: 22rpx;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.72);
 }
 
 .hero__value {
