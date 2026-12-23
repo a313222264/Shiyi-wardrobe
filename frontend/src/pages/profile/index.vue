@@ -85,17 +85,14 @@
         <text class="group__title">数据备份与换机迁移（不含 API Key，安全分享）</text>
         <view class="backup-card surface-card">
           <text class="backup-card__desc">
-            支持一键导出全部衣橱单品、透明抠图、搭配方案与穿搭日历，换新手机或升级正式签名版可无损还原。
+            支持一键导出并转发到「微信文件传输助手」保存，换新手机或升级正式版时从微信/最近文件导入即可无损还原。
           </text>
           <view class="backup-actions">
             <view class="btn-dark pressable backup-btn" :class="{ 'btn-disabled': backupBusy }" @tap="exportBackup">
-              导出备份
+              导出转发微信
             </view>
-            <view class="btn-soft pressable backup-btn" :class="{ 'btn-disabled': backupBusy }" @tap="importBackup('merge')">
-              合并导入
-            </view>
-            <view class="btn-soft pressable backup-btn" :class="{ 'btn-disabled': backupBusy }" @tap="importBackup('replace')">
-              覆盖恢复
+            <view class="btn-soft pressable backup-btn" :class="{ 'btn-disabled': backupBusy }" @tap="pickImportBackupFile">
+              导入恢复
             </view>
           </view>
           <text v-if="backupTip" class="hint-text" style="display: block; margin-top: 12rpx">{{ backupTip }}</text>
@@ -104,7 +101,8 @@
 
       <!-- 关于区 -->
       <view class="about">
-        <text class="about__version">拾衣 Shiyi v1.3.0 · 纯离线个人版</text>
+        <view class="about__guide pressable" @tap="replayGuide">重新查看新手使用引导 →</view>
+        <text class="about__version">拾衣 Shiyi v1.5.0 · 纯离线个人版</text>
         <text class="about__privacy">
           你的照片与 API Key 仅存储在你的手机本地，绝不上传第三方中转服务器
         </text>
@@ -301,6 +299,28 @@
       </template>
     </BottomSheet>
 
+    <!-- 导入备份安全确认抽屉（合并 vs 覆盖防误操作） -->
+    <BottomSheet :visible="importSheetVisible" title="选择恢复方式" @close="closeImportSheet">
+      <view v-if="pendingImportSummary" class="import-summary">
+        <text class="import-summary__title">已读取备份文件</text>
+        <text class="import-summary__meta">
+          衣橱 {{ pendingImportSummary.wardrobeCount }} 件 · 搭配 {{ pendingImportSummary.outfitCount }} 套 · 日历 {{ pendingImportSummary.ootdCount }} 条
+        </text>
+      </view>
+      <view class="import-choices">
+        <view class="import-choice pressable" :class="{ 'btn-disabled': backupBusy }" @tap="confirmImportBackup('merge')">
+          <text class="import-choice__title">合并导入（推荐）</text>
+          <text class="import-choice__desc">保留手机里现有衣橱，仅补充备份中的新单品与穿搭</text>
+        </view>
+        <view class="import-choice import-choice--warn pressable" :class="{ 'btn-disabled': backupBusy }" @tap="confirmImportBackup('replace')">
+          <text class="import-choice__title">覆盖恢复（换新手机用）</text>
+          <text class="import-choice__desc">清空当前本机衣橱，完整还原为该备份文件的内容</text>
+        </view>
+      </view>
+    </BottomSheet>
+
+    <OnboardingModal :visible="guideVisible" @close="guideVisible = false" />
+
     <FloatingTabBar :active="4" />
   </view>
 </template>
@@ -312,6 +332,7 @@ import AppHeader from '../../components/AppHeader.vue';
 import AppIcon from '../../components/AppIcon.vue';
 import BottomSheet from '../../components/BottomSheet.vue';
 import FloatingTabBar from '../../components/FloatingTabBar.vue';
+import OnboardingModal from '../../components/OnboardingModal.vue';
 import { chooseAndSaveImage, requestData } from '../../api/storage-adapter';
 import {
   BODY_TYPE_LABELS,
@@ -339,8 +360,11 @@ import {
   applyMorandiTheme,
   getThemeById,
   loadSavedThemeId,
+  syncSavedTheme,
   type MorandiThemeId
 } from '../../utils/theme';
+import { exportAndShareBackup } from '../../utils/backup-share';
+import { summarizeBackupSnapshot, type BackupSummary } from '../../utils/ux-helpers';
 
 type AiTarget = 'llm' | 'cutout' | 'vton';
 
@@ -385,6 +409,20 @@ const activeThemeId = ref<MorandiThemeId>(loadSavedThemeId());
 const activeTheme = computed(() => getThemeById(activeThemeId.value));
 const backupBusy = ref(false);
 const backupTip = ref('');
+const guideVisible = ref(false);
+const importSheetVisible = ref(false);
+const pendingImportData = ref<Record<string, unknown> | null>(null);
+const pendingImportSummary = ref<BackupSummary | null>(null);
+
+function closeImportSheet(): void {
+  importSheetVisible.value = false;
+  pendingImportData.value = null;
+  pendingImportSummary.value = null;
+}
+
+function replayGuide(): void {
+  guideVisible.value = true;
+}
 
 function selectTheme(id: MorandiThemeId): void {
   activeThemeId.value = id;
@@ -398,19 +436,13 @@ async function exportBackup(): Promise<void> {
   backupTip.value = '正在打包衣橱备份…';
   try {
     const snapshot = await requestData<Record<string, unknown>>('/api/backup/export');
-    const json = JSON.stringify(snapshot, null, 2);
     const filename = `shiyi-backup-${new Date().toISOString().slice(0, 10)}.shiyi.json`;
-    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
-    backupTip.value = `已导出备份文件 ${filename}（不含 API Key，可安心保存）`;
-    showToast('备份已导出', 'success');
+    const result = await exportAndShareBackup(snapshot, filename);
+    backupTip.value =
+      result === 'shared'
+        ? `已唤起系统分享，可直接发给「微信文件传输助手」保存（${filename}，不含 API Key）`
+        : `已导出备份文件 ${filename}（不含 API Key，可安心转发微信保存）`;
+    showToast(result === 'shared' ? '请选择微信文件传输助手发送' : '备份已导出', 'success');
   } catch (err) {
     backupTip.value = `导出失败：${(err as Error).message}`;
   } finally {
@@ -418,7 +450,7 @@ async function exportBackup(): Promise<void> {
   }
 }
 
-function importBackup(mode: 'merge' | 'replace'): void {
+function pickImportBackupFile(): void {
   if (backupBusy.value || typeof document === 'undefined') return;
   const input = document.createElement('input');
   input.type = 'file';
@@ -429,20 +461,22 @@ function importBackup(mode: 'merge' | 'replace'): void {
     if (input.parentNode) input.parentNode.removeChild(input);
     if (!file) return;
     backupBusy.value = true;
-    backupTip.value = '正在解析并恢复备份…';
+    backupTip.value = '正在校验备份文件…';
     const reader = new FileReader();
-    reader.onload = async () => {
+    reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result ?? '')) as Record<string, unknown>;
-        const res = await requestData<{ wardrobeCount: number; outfitCount: number; ootdCount: number }>(
-          '/api/backup/import',
-          { method: 'POST', body: { mode, backup: parsed } }
-        );
-        backupTip.value = `${mode === 'replace' ? '覆盖恢复' : '合并导入'}成功：衣橱 ${res.wardrobeCount} 件、搭配 ${res.outfitCount} 套、日历 ${res.ootdCount} 条`;
-        showToast('衣橱数据恢复成功', 'success');
-        await loadAll();
+        const summary = summarizeBackupSnapshot(parsed);
+        if (!summary) {
+          backupTip.value = '备份文件格式无效，请选择拾衣导出的 .shiyi.json 文件';
+          return;
+        }
+        pendingImportData.value = parsed;
+        pendingImportSummary.value = summary;
+        backupTip.value = '';
+        importSheetVisible.value = true;
       } catch (err) {
-        backupTip.value = `导入失败：${(err as Error).message}`;
+        backupTip.value = `文件解析失败：${(err as Error).message}`;
       } finally {
         backupBusy.value = false;
       }
@@ -455,6 +489,25 @@ function importBackup(mode: 'merge' | 'replace'): void {
   });
   document.body.appendChild(input);
   input.click();
+}
+
+async function confirmImportBackup(mode: 'merge' | 'replace'): Promise<void> {
+  if (backupBusy.value || !pendingImportData.value) return;
+  backupBusy.value = true;
+  try {
+    const res = await requestData<{ wardrobeCount: number; outfitCount: number; ootdCount: number }>(
+      '/api/backup/import',
+      { method: 'POST', body: { mode, backup: pendingImportData.value } }
+    );
+    closeImportSheet();
+    backupTip.value = `${mode === 'replace' ? '覆盖恢复' : '合并导入'}成功：衣橱 ${res.wardrobeCount} 件、搭配 ${res.outfitCount} 套、日历 ${res.ootdCount} 条`;
+    showToast('衣橱数据恢复成功', 'success');
+    await loadAll();
+  } catch (err) {
+    backupTip.value = `导入失败：${(err as Error).message}`;
+  } finally {
+    backupBusy.value = false;
+  }
 }
 
 const profileSheet = ref(false);
@@ -727,6 +780,8 @@ async function testAi(): Promise<void> {
 
 onShow(() => {
   hideNativeTabBar();
+  syncSavedTheme();
+  activeThemeId.value = loadSavedThemeId();
   void loadAll();
 });
 </script>
@@ -1042,7 +1097,75 @@ onShow(() => {
 
 .backup-btn {
   flex: 1;
-  height: 76rpx;
-  font-size: 24rpx;
+  height: 78rpx;
+  padding: 0 10rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 23rpx;
+  white-space: nowrap;
+}
+
+.about__guide {
+  display: inline-block;
+  margin-bottom: 14rpx;
+  padding: 10rpx 24rpx;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 22rpx;
+  font-weight: 600;
+  box-shadow: var(--shadow-card);
+}
+
+.import-summary {
+  padding: 20rpx 24rpx;
+  border-radius: 22rpx;
+  background-color: var(--bg-soft);
+  margin-bottom: 18rpx;
+}
+
+.import-summary__title {
+  display: block;
+  font-size: 26rpx;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.import-summary__meta {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: var(--text-secondary);
+}
+
+.import-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+}
+
+.import-choice {
+  padding: 22rpx 24rpx;
+  border-radius: 24rpx;
+  background-color: var(--bg-soft);
+}
+
+.import-choice__title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.import-choice__desc {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: var(--text-secondary);
+}
+
+.import-choice--warn .import-choice__title {
+  color: var(--accent-rose-ink);
 }
 </style>

@@ -1,18 +1,12 @@
 <template>
   <view class="canvas-page">
-    <!-- 顶部透明悬浮工具栏 -->
+    <!-- 顶部极简 3 胶囊悬浮工具栏 -->
     <view class="topbar">
-      <view class="topbar__left">
-        <view class="pill pill--oat pressable" @tap="outfitSheet = true">
-          搭配册 · {{ outfits.length }}
-        </view>
-        <view class="pill pill--ghost pressable" @tap="packingSheet = true">
-          行李箱
-        </view>
+      <view class="pill pill--oat pressable" @tap="outfitSheet = true">
+        搭配册 · {{ outfits.length }}
       </view>
       <view class="topbar__right">
-        <view class="pill pill--ghost pressable" @tap="openCanvasPoster">海报</view>
-        <view class="pill pill--ghost pressable" @tap="clearCanvas">清空</view>
+        <view class="pill pill--ghost pressable" @tap="moreSheet = true">更多 ⋯</view>
         <view class="pill pill--dark pressable" @tap="openSaveSheet">保存</view>
       </view>
     </view>
@@ -257,6 +251,24 @@
       />
     </BottomSheet>
 
+    <!-- 更多工具菜单（收纳海报 / 行李箱 / 清空画布） -->
+    <BottomSheet :visible="moreSheet" title="画布更多工具" @close="moreSheet = false">
+      <view class="more-menu">
+        <view class="more-item pressable" @tap="runMoreAction('poster')">
+          <text class="more-item__title">生成杂志感搭配海报</text>
+          <text class="more-item__sub">导出高清 1080×1440 长图发小红书 / 朋友圈</text>
+        </view>
+        <view class="more-item pressable" @tap="runMoreAction('packing')">
+          <text class="more-item__title">出行打包行李箱</text>
+          <text class="more-item__sub">勾选多套搭配，自动生成去重必带单品清单</text>
+        </view>
+        <view class="more-item more-item--danger pressable" @tap="runMoreAction('clear')">
+          <text class="more-item__title">清空当前画布</text>
+          <text class="more-item__sub">移除画布上的所有贴纸重新拼贴</text>
+        </view>
+      </view>
+    </BottomSheet>
+
     <PosterPreviewSheet
       :visible="posterVisible"
       title="搭配杂志海报"
@@ -304,6 +316,7 @@ import type { IconName } from '../../utils/icons';
 import { computeLookbookLayout } from '../../utils/lookbook-layout';
 import { renderOutfitPoster } from '../../utils/poster-renderer';
 import { takePendingWishlistTry, type WishlistItem } from '../../utils/wishlist-store';
+import { syncSavedTheme } from '../../utils/theme';
 import { resolveItemImage } from '../../utils/media';
 import {
   confirmDialog,
@@ -328,10 +341,22 @@ const stageStyle = ref<'clean' | 'editorial' | 'polaroid'>('clean');
 
 const saveSheet = ref(false);
 const outfitSheet = ref(false);
+const moreSheet = ref(false);
 const packingSheet = ref(false);
 const posterVisible = ref(false);
 const posterImageUrl = ref('');
 const wishlistNodes = ref<Record<string, WishlistItem>>({});
+
+function runMoreAction(action: 'poster' | 'packing' | 'clear'): void {
+  moreSheet.value = false;
+  if (action === 'poster') {
+    void openCanvasPoster();
+  } else if (action === 'packing') {
+    packingSheet.value = true;
+  } else {
+    void clearCanvas();
+  }
+}
 
 async function openCanvasPoster(): Promise<void> {
   if (canvas.state.items.length === 0) {
@@ -766,6 +791,7 @@ function applyPendingWishlistTry(): void {
 
 onShow(() => {
   hideNativeTabBar();
+  syncSavedTheme();
   void loadAll().then(() => {
     applyPendingItems();
     applyPendingWishlistTry();
@@ -839,6 +865,36 @@ onReady(() => {
 .pill--dark {
   background-image: var(--grad-charcoal);
   color: #ffffff;
+}
+
+.more-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+}
+
+.more-item {
+  padding: 22rpx 24rpx;
+  border-radius: 24rpx;
+  background-color: var(--bg-soft);
+}
+
+.more-item__title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.more-item__sub {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: var(--text-secondary);
+}
+
+.more-item--danger .more-item__title {
+  color: var(--accent-rose-ink);
 }
 
 /* ---------- 沉浸画布 ---------- */

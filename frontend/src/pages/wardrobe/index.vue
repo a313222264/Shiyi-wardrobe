@@ -2,8 +2,11 @@
   <view class="page-shell">
     <AppHeader title="我的衣橱" :subtitle="headerSubtitle">
       <template #right>
-        <view class="icon-btn pressable" @tap="searchOpen = !searchOpen">
-          <AppIcon name="search" size="36rpx" />
+        <view class="header-right">
+          <view class="wish-pill pressable" @tap="wishlistVisible = true">心愿单</view>
+          <view class="icon-btn pressable" @tap="searchOpen = !searchOpen">
+            <AppIcon name="search" size="36rpx" />
+          </view>
         </view>
       </template>
     </AppHeader>
@@ -22,17 +25,17 @@
     </view>
 
     <view class="page-body">
-      <!-- 资产氛围 Hero 卡片 -->
-      <view class="hero">
+      <!-- 资产氛围 Hero 卡片（点击整卡查看衣橱体检） -->
+      <view class="hero pressable" @tap="reportVisible = true">
         <view class="hero__top">
           <view class="hero__value">
-            <text class="hero__label">衣橱总价值</text>
+            <text class="hero__label">衣橱总价值 · 点击查看体检 ›</text>
             <text class="hero__amount num">¥{{ formatMoney(stats.totalValue) }}</text>
           </view>
           <view
             class="hero__idle pressable"
             :class="{ 'is-active': idleOnly }"
-            @tap="toggleIdle"
+            @tap.stop="toggleIdle"
           >
             闲置 {{ stats.idleCount }} 件
           </view>
@@ -50,22 +53,6 @@
             <text class="metric__val num">{{ wearRate }}%</text>
             <text class="metric__label">本月穿搭率</text>
           </view>
-        </view>
-      </view>
-
-      <!-- 快捷工具三列奶油卡片（舒展留白） -->
-      <view class="quick-dock">
-        <view class="quick-dock__item pressable" @tap="batchVisible = true">
-          <text class="quick-dock__title">批量入库</text>
-          <text class="quick-dock__sub">一次选多张</text>
-        </view>
-        <view class="quick-dock__item pressable" @tap="wishlistVisible = true">
-          <text class="quick-dock__title">心愿单</text>
-          <text class="quick-dock__sub">买前去试搭</text>
-        </view>
-        <view class="quick-dock__item pressable" @tap="reportVisible = true">
-          <text class="quick-dock__title">衣橱体检</text>
-          <text class="quick-dock__sub">色系与回本</text>
         </view>
       </view>
 
@@ -129,139 +116,215 @@
       <AppIcon name="plus" size="48rpx" />
     </view>
 
-    <!-- 录入单品 BottomSheet -->
-    <BottomSheet :visible="addVisible" title="录入单品" @close="closeAddSheet">
-      <view class="upload" @tap="pickImage">
-        <view v-if="!form.originalImageUrl" class="upload__empty">
-          <view class="upload__badge">
-            <AppIcon name="camera" size="52rpx" />
+    <!-- 录入单品 BottomSheet（单张/批量 1–9 张自适应统一入口） -->
+    <BottomSheet
+      :visible="addVisible"
+      :title="entryMode === 'batch' ? `批量入库（${batchDrafts.length} 件）` : '录入单品'"
+      @close="closeAddSheet"
+    >
+      <!-- 批量模式：一次选了 2–9 张自动切换 -->
+      <template v-if="entryMode === 'batch'">
+        <view class="tri-actions" style="margin-bottom: 14rpx">
+          <view class="btn-soft pressable tri-btn" :class="{ 'btn-disabled': busy }" @tap="pickImage">
+            重新选图
           </view>
-          <text class="upload__title">拍照 / 相册选图</text>
-          <text class="upload__hint">纯色背景单品照，AI 抠图更干净</text>
-        </view>
-        <view v-else class="preview-pair">
-          <view class="preview-box">
-            <image class="preview-img" :src="resolveImageUrl(form.originalImageUrl)" mode="aspectFit" />
-            <text class="preview-label">原图</text>
-          </view>
-          <view class="preview-box checkerboard">
-            <image
-              v-if="form.cutoutImageUrl"
-              class="preview-img cutout-shadow"
-              :src="resolveImageUrl(form.cutoutImageUrl)"
-              mode="aspectFit"
-            />
-            <text v-else class="preview-empty">待抠图</text>
-            <text class="preview-label">透明底抠图</text>
+          <view class="btn-oat pressable tri-btn" :class="{ 'btn-disabled': busy }" @tap="runBatchSmartCutout">
+            {{ cutoutMode === 'clothes_only' ? '批量去人留衣' : '批量智能抠图' }}
           </view>
         </view>
-      </view>
+        <view class="cutout-mode-row">
+          <text class="cutout-mode-lbl">抠图模式</text>
+          <view class="cutout-mode-pills">
+            <text
+              class="cutout-mode-pill"
+              :class="{ 'is-active': cutoutMode === 'auto' }"
+              @tap="cutoutMode = 'auto'"
+            >
+              自动去底
+            </text>
+            <text
+              class="cutout-mode-pill"
+              :class="{ 'is-active': cutoutMode === 'clothes_only' }"
+              @tap="cutoutMode = 'clothes_only'"
+            >
+              去人只留衣
+            </text>
+          </view>
+        </view>
+        <text v-if="statusTip" class="hint-text status-tip">{{ statusTip }}</text>
 
-      <view class="action-pair">
-        <view
-          class="btn-oat pressable action-pair__btn"
-          :class="{ 'btn-disabled': !form.originalImageUrl || busy }"
-          @tap="runCutout"
-        >
-          一键抠图
+        <view v-for="(item, idx) in batchDrafts" :key="item.key" class="batch-row">
+          <image class="batch-img checkerboard" :src="item.cutoutImageUrl || item.originalImageUrl" mode="aspectFit" />
+          <view class="batch-fields">
+            <input v-model="item.name" class="batch-input" placeholder="单品名称" />
+            <view class="batch-meta">
+              <view class="batch-cats">
+                <text
+                  v-for="opt in CATEGORY_OPTIONS.slice(0, 5)"
+                  :key="opt.value"
+                  class="batch-cat"
+                  :class="{ 'is-active': item.category === opt.value }"
+                  @tap="item.category = opt.value"
+                >
+                  {{ opt.label }}
+                </text>
+              </view>
+              <input v-model="item.price" class="batch-price" type="digit" placeholder="¥价格" />
+            </view>
+          </view>
+          <text class="batch-del" @tap="removeBatchDraft(idx)">×</text>
         </view>
-        <view
-          class="btn-oat pressable action-pair__btn"
-          :class="{ 'btn-disabled': !form.originalImageUrl || busy }"
-          @tap="runClothesOnly"
-        >
-          去人只留衣
-        </view>
-      </view>
-      <view class="action-pair" style="margin-top: 12rpx">
-        <view
-          class="btn-soft pressable action-pair__btn"
-          :class="{ 'btn-disabled': !form.originalImageUrl || busy }"
-          @tap="runRecognize"
-        >
-          AI 识别打标
-        </view>
-        <view
-          class="btn-soft pressable action-pair__btn"
-          :class="{ 'btn-disabled': !form.originalImageUrl || busy }"
-          @tap="openEraser"
-        >
-          手动橡皮擦
-        </view>
-      </view>
-      <view
-        class="btn-oat pressable"
-        :class="{ 'btn-disabled': busy }"
-        style="margin-top: 12rpx"
-        @tap="runTaobaoScreenshot"
-      >
-        淘宝截图一键识价填表
-      </view>
-      <text v-if="statusTip" class="hint-text status-tip">{{ statusTip }}</text>
+      </template>
 
-      <view class="field">
-        <text class="field__label">单品名称</text>
-        <input v-model="form.name" class="field__input" placeholder="如：奶油白针织衫" />
-      </view>
+      <!-- 单件模式：未选图或选了 1 张 -->
+      <template v-else>
+        <view class="upload" @tap="pickImage">
+          <view v-if="!form.originalImageUrl" class="upload__empty">
+            <view class="upload__badge">
+              <AppIcon name="camera" size="52rpx" />
+            </view>
+            <text class="upload__title">相册选图（支持单选或一次多选 9 张）</text>
+            <text class="upload__hint">选 1 张精细打标 · 选多张自动批量入库</text>
+          </view>
+          <view v-else class="preview-pair">
+            <view class="preview-box">
+              <image class="preview-img" :src="resolveImageUrl(form.originalImageUrl)" mode="aspectFit" />
+              <text class="preview-label">原图</text>
+            </view>
+            <view class="preview-box checkerboard">
+              <image
+                v-if="form.cutoutImageUrl"
+                class="preview-img cutout-shadow"
+                :src="resolveImageUrl(form.cutoutImageUrl)"
+                mode="aspectFit"
+              />
+              <text v-else class="preview-empty">待抠图</text>
+              <text class="preview-label">透明底抠图</text>
+            </view>
+          </view>
+        </view>
 
-      <view class="field">
-        <text class="field__label">分类</text>
-        <view class="capsule-row">
+        <view class="cutout-mode-row">
+          <text class="cutout-mode-lbl">抠图模式</text>
+          <view class="cutout-mode-pills">
+            <text
+              class="cutout-mode-pill"
+              :class="{ 'is-active': cutoutMode === 'auto' }"
+              @tap="cutoutMode = 'auto'"
+            >
+              自动去底
+            </text>
+            <text
+              class="cutout-mode-pill"
+              :class="{ 'is-active': cutoutMode === 'clothes_only' }"
+              @tap="cutoutMode = 'clothes_only'"
+            >
+              去人只留衣
+            </text>
+          </view>
+        </view>
+
+        <view class="tri-actions">
           <view
-            v-for="option in CATEGORY_OPTIONS"
-            :key="option.value"
-            class="capsule-soft"
-            :class="{ 'is-active': form.category === option.value }"
-            @tap="form.category = option.value"
+            class="btn-oat pressable tri-btn"
+            :class="{ 'btn-disabled': !form.originalImageUrl || busy }"
+            @tap="runSmartCutout"
           >
-            {{ option.label }}
+            智能抠图
+          </view>
+          <view
+            class="btn-soft pressable tri-btn"
+            :class="{ 'btn-disabled': !form.originalImageUrl || busy }"
+            @tap="openEraser"
+          >
+            手动精修
+          </view>
+          <view
+            class="btn-soft pressable tri-btn"
+            :class="{ 'btn-disabled': !form.originalImageUrl || busy }"
+            @tap="runRecognize"
+          >
+            AI 识图填表
           </view>
         </view>
-      </view>
+        <view class="taobao-link pressable" :class="{ 'btn-disabled': busy }" @tap="runTaobaoScreenshot">
+          或从淘宝商品截图一键识价填表 ›
+        </view>
+        <text v-if="statusTip" class="hint-text status-tip">{{ statusTip }}</text>
 
-      <view class="field">
-        <text class="field__label">颜色 · {{ form.color || '未填写' }}</text>
-        <view class="swatch-row">
-          <view
-            v-for="swatch in COLOR_SWATCHES"
-            :key="swatch.hex"
-            class="swatch"
-            :class="{ 'is-active': form.colorHex === swatch.hex }"
-            :style="{ backgroundColor: swatch.hex }"
-            @tap="selectColor(swatch)"
+        <view class="field">
+          <text class="field__label">单品名称</text>
+          <input v-model="form.name" class="field__input" placeholder="如：奶油白针织衫" />
+        </view>
+
+        <view class="field">
+          <text class="field__label">分类</text>
+          <view class="capsule-row">
+            <view
+              v-for="option in CATEGORY_OPTIONS"
+              :key="option.value"
+              class="capsule-soft"
+              :class="{ 'is-active': form.category === option.value }"
+              @tap="form.category = option.value"
+            >
+              {{ option.label }}
+            </view>
+          </view>
+        </view>
+
+        <view class="field">
+          <text class="field__label">颜色 · {{ form.color || '未填写' }}</text>
+          <view class="swatch-row">
+            <view
+              v-for="swatch in COLOR_SWATCHES"
+              :key="swatch.hex"
+              class="swatch"
+              :class="{ 'is-active': form.colorHex === swatch.hex }"
+              :style="{ backgroundColor: swatch.hex }"
+              @tap="selectColor(swatch)"
+            />
+          </view>
+          <input
+            v-model="form.color"
+            class="field__input"
+            style="margin-top: 14rpx"
+            placeholder="点击上方色卡，或直接输入自定义颜色（如：焦糖奶咖）"
+            @input="onCustomColorInput"
           />
         </view>
-        <input
-          v-model="form.color"
-          class="field__input"
-          style="margin-top: 14rpx"
-          placeholder="点击上方色卡，或直接输入自定义颜色（如：焦糖奶咖）"
-          @input="onCustomColorInput"
-        />
-      </view>
 
-      <view class="field">
-        <text class="field__label">价格（元）</text>
-        <input v-model="form.price" class="field__input" type="digit" placeholder="0" />
-      </view>
+        <view class="field">
+          <text class="field__label">价格（元）</text>
+          <input v-model="form.price" class="field__input" type="digit" placeholder="0" />
+        </view>
 
-      <view class="field">
-        <text class="field__label">适用季节（可多选）</text>
-        <view class="capsule-row">
-          <view
-            v-for="option in SEASON_OPTIONS"
-            :key="option.value"
-            class="capsule-soft"
-            :class="{ 'is-active': form.seasons.includes(option.value) }"
-            @tap="toggleSeason(option.value)"
-          >
-            {{ option.label }}
+        <view class="field">
+          <text class="field__label">适用季节（可多选）</text>
+          <view class="capsule-row">
+            <view
+              v-for="option in SEASON_OPTIONS"
+              :key="option.value"
+              class="capsule-soft"
+              :class="{ 'is-active': form.seasons.includes(option.value) }"
+              @tap="toggleSeason(option.value)"
+            >
+              {{ option.label }}
+            </view>
           </view>
         </view>
-      </view>
+      </template>
 
       <template #footer>
         <view
+          v-if="entryMode === 'batch'"
+          class="btn-dark pressable"
+          :class="{ 'btn-disabled': submitting || busy || batchDrafts.length === 0 }"
+          @tap="submitBatchDrafts"
+        >
+          {{ submitting ? '正在批量入库…' : `一键存入衣橱（${batchDrafts.length} 件）` }}
+        </view>
+        <view
+          v-else
           class="btn-dark pressable"
           :class="{ 'btn-disabled': submitting }"
           @tap="submitItem"
@@ -418,17 +481,13 @@
       @select-item="onReportSelectItem"
     />
 
-    <BatchImportSheet
-      :visible="batchVisible"
-      @close="batchVisible = false"
-      @imported="loadData"
-    />
-
     <WishlistSheet
       :visible="wishlistVisible"
       @close="wishlistVisible = false"
       @converted="loadData"
     />
+
+    <OnboardingModal :visible="guideVisible" @close="guideVisible = false" />
 
     <FloatingTabBar :active="0" />
   </view>
@@ -440,14 +499,14 @@ import { onShow } from '@dcloudio/uni-app';
 import AppHeader from '../../components/AppHeader.vue';
 import AppIcon from '../../components/AppIcon.vue';
 import BottomSheet from '../../components/BottomSheet.vue';
-import BatchImportSheet from '../../components/BatchImportSheet.vue';
 import CutoutEraserSheet from '../../components/CutoutEraserSheet.vue';
+import OnboardingModal from '../../components/OnboardingModal.vue';
 import WardrobeReportSheet from '../../components/WardrobeReportSheet.vue';
 import WishlistSheet from '../../components/WishlistSheet.vue';
 import EmptyState from '../../components/EmptyState.vue';
 import FloatingTabBar from '../../components/FloatingTabBar.vue';
 import WardrobeCard from '../../components/WardrobeCard.vue';
-import { chooseAndSaveImage, requestData } from '../../api/storage-adapter';
+import { chooseAndSaveImage, chooseMultipleImages, requestData } from '../../api/storage-adapter';
 import {
   CATEGORY_LABELS,
   CATEGORY_OPTIONS,
@@ -465,6 +524,9 @@ import { runFastCanvasCutout, runLocalOpenSourceCutout } from '../../utils/ai-cu
 import { extractClothingOnly } from '../../utils/clothes-segment';
 import { resolveImageUrl, resolveItemImage } from '../../utils/media';
 import { confirmDialog, hideNativeTabBar, showToast } from '../../utils/native';
+import { hasCompletedOnboarding } from '../../utils/onboarding';
+import { syncSavedTheme } from '../../utils/theme';
+import { resolveEntryModeFromCount } from '../../utils/ux-helpers';
 
 const items = ref<WardrobeItem[]>([]);
 const stats = ref<WardrobeStats>({
@@ -492,11 +554,23 @@ const detailBusy = ref(false);
 const statusTip = ref('');
 const detailStatusTip = ref('');
 
+interface BatchDraft {
+  key: string;
+  name: string;
+  category: Category;
+  price: string;
+  originalImageUrl: string;
+  cutoutImageUrl: string;
+}
+
 const detailVisible = ref(false);
 const reportVisible = ref(false);
-const batchVisible = ref(false);
 const wishlistVisible = ref(false);
+const guideVisible = ref(false);
 const detail = ref<WardrobeItem | null>(null);
+const cutoutMode = ref<'auto' | 'clothes_only'>('auto');
+const batchDrafts = ref<BatchDraft[]>([]);
+const entryMode = computed(() => resolveEntryModeFromCount(batchDrafts.value.length));
 
 function onReportSelectItem(id: string): void {
   reportVisible.value = false;
@@ -644,6 +718,7 @@ function resetForm(): void {
   form.seasons = ['spring', 'autumn'];
   form.originalImageUrl = '';
   form.cutoutImageUrl = '';
+  batchDrafts.value = [];
   statusTip.value = '';
 }
 
@@ -678,14 +753,109 @@ function toggleSeason(season: Season): void {
 }
 
 async function pickImage(): Promise<void> {
+  if (busy.value) return;
   statusTip.value = '正在选择图片…';
   try {
-    const url = await chooseAndSaveImage();
-    form.originalImageUrl = url;
-    form.cutoutImageUrl = '';
-    statusTip.value = '图片已就绪，可点击「一键抠图」或「AI 识别打标」';
+    const urls = await chooseMultipleImages(9);
+    if (urls.length === 1 && urls[0]) {
+      batchDrafts.value = [];
+      form.originalImageUrl = urls[0];
+      form.cutoutImageUrl = '';
+      statusTip.value = '图片已就绪，可点「智能抠图」或「AI 识图填表」';
+      return;
+    }
+    if (urls.length > 1) {
+      batchDrafts.value = urls.map((url, idx) => ({
+        key: `${Date.now()}-${idx}`,
+        name: `新单品 ${idx + 1}`,
+        category: 'top',
+        price: '0',
+        originalImageUrl: url,
+        cutoutImageUrl: ''
+      }));
+      statusTip.value = `已选 ${urls.length} 张，自动切换批量入库模式`;
+    }
   } catch (err) {
     statusTip.value = (err as Error).message;
+  }
+}
+
+async function runSmartCutout(): Promise<void> {
+  if (cutoutMode.value === 'clothes_only') {
+    await runClothesOnly();
+  } else {
+    await runCutout();
+  }
+}
+
+async function runBatchSmartCutout(): Promise<void> {
+  if (busy.value || batchDrafts.value.length === 0) return;
+  busy.value = true;
+  const label = cutoutMode.value === 'clothes_only' ? '去人只留衣' : 'AI 精准抠图';
+  try {
+    for (let i = 0; i < batchDrafts.value.length; i += 1) {
+      const d = batchDrafts.value[i];
+      if (!d) continue;
+      statusTip.value = `正在${label} ${i + 1} / ${batchDrafts.value.length}…`;
+      try {
+        if (cutoutMode.value === 'clothes_only') {
+          d.cutoutImageUrl = await extractClothingOnly(d.originalImageUrl, (msg) => {
+            statusTip.value = `[${i + 1}/${batchDrafts.value.length}] ${msg}`;
+          });
+        } else {
+          d.cutoutImageUrl = await runLocalOpenSourceCutout(d.originalImageUrl, (msg) => {
+            statusTip.value = `[${i + 1}/${batchDrafts.value.length}] ${msg}`;
+          });
+        }
+      } catch {
+        try {
+          d.cutoutImageUrl = await runFastCanvasCutout(d.originalImageUrl);
+        } catch {
+          // keep original
+        }
+      }
+    }
+    statusTip.value = `批量${label}完成！`;
+  } finally {
+    busy.value = false;
+  }
+}
+
+function removeBatchDraft(idx: number): void {
+  batchDrafts.value.splice(idx, 1);
+}
+
+async function submitBatchDrafts(): Promise<void> {
+  if (submitting.value || busy.value || batchDrafts.value.length === 0) return;
+  submitting.value = true;
+  let saved = 0;
+  try {
+    for (let i = 0; i < batchDrafts.value.length; i += 1) {
+      const d = batchDrafts.value[i];
+      if (!d) continue;
+      statusTip.value = `正在存入衣橱 ${i + 1} / ${batchDrafts.value.length}…`;
+      const payload: WardrobeCreateInput = {
+        name: d.name.trim() || `新单品 ${i + 1}`,
+        category: d.category,
+        color: '奶油白',
+        colorHex: '#F7F3EC',
+        seasons: ['spring', 'autumn'],
+        occasions: ['commute', 'casual'],
+        price: Math.max(0, Number(d.price) || 0),
+        originalImageUrl: d.originalImageUrl,
+        cutoutImageUrl: d.cutoutImageUrl || null
+      };
+      await requestData<WardrobeItem>('/api/wardrobe', { method: 'POST', body: payload });
+      saved += 1;
+    }
+    addVisible.value = false;
+    resetForm();
+    showToast(`已批量存入 ${saved} 件单品`, 'success');
+    await loadData();
+  } catch (err) {
+    statusTip.value = `入库中断：${(err as Error).message}`;
+  } finally {
+    submitting.value = false;
   }
 }
 
@@ -1041,6 +1211,10 @@ async function removeDetail(): Promise<void> {
 
 onShow(() => {
   hideNativeTabBar();
+  syncSavedTheme();
+  if (!hasCompletedOnboarding()) {
+    guideVisible.value = true;
+  }
   void loadData();
 });
 </script>
@@ -1092,35 +1266,90 @@ onShow(() => {
   gap: 24rpx;
 }
 
-.quick-dock {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16rpx;
-  margin-top: 22rpx;
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
 }
 
-.quick-dock__item {
+.wish-pill {
+  padding: 10rpx 22rpx;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 22rpx;
+  font-weight: 600;
+  box-shadow: var(--shadow-card);
+  white-space: nowrap;
+}
+
+.cutout-mode-row {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14rpx;
+}
+
+.cutout-mode-lbl {
+  font-size: 22rpx;
+  color: var(--text-secondary);
+}
+
+.cutout-mode-pills {
+  display: inline-flex;
+  gap: 8rpx;
+  padding: 6rpx;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-soft);
+}
+
+.cutout-mode-pill {
+  padding: 6rpx 18rpx;
+  border-radius: var(--radius-pill);
+  font-size: 22rpx;
+  color: var(--text-secondary);
+}
+
+.cutout-mode-pill.is-active {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.tri-actions {
+  display: flex;
+  gap: 12rpx;
+}
+
+.tri-btn {
+  flex: 1;
+  height: 76rpx;
+  padding: 0 10rpx;
+  display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6rpx;
-  padding: 20rpx 12rpx;
-  border-radius: 24rpx;
-  background-color: var(--bg-surface);
-  box-shadow: var(--shadow-card);
+  font-size: 23rpx;
+  white-space: nowrap;
 }
 
-.quick-dock__title {
-  font-size: 24rpx;
-  font-weight: 600;
-  color: var(--text-primary);
+.taobao-link {
+  margin-top: 12rpx;
+  text-align: center;
+  font-size: 22rpx;
+  color: var(--text-secondary);
+  padding: 6rpx 0;
 }
 
-.quick-dock__sub {
-  font-size: 20rpx;
-  color: var(--text-muted);
-}
+.batch-row { display: flex; align-items: center; gap: 14rpx; padding: 14rpx; background: var(--bg-soft); border-radius: 20rpx; margin-bottom: 12rpx; }
+.batch-img { width: 92rpx; height: 92rpx; border-radius: 14rpx; flex-shrink: 0; background-color: #ffffff; }
+.batch-fields { flex: 1; min-width: 0; }
+.batch-input { height: 58rpx; padding: 0 16rpx; border-radius: 12rpx; background: var(--bg-surface); font-size: 24rpx; margin-bottom: 8rpx; }
+.batch-meta { display: flex; align-items: center; justify-content: space-between; gap: 8rpx; }
+.batch-cats { display: flex; gap: 6rpx; flex-wrap: wrap; }
+.batch-cat { font-size: 20rpx; padding: 4rpx 10rpx; border-radius: 999rpx; background: var(--bg-surface); color: var(--text-secondary); }
+.batch-cat.is-active { background: var(--text-primary); color: #ffffff; }
+.batch-price { width: 110rpx; height: 48rpx; padding: 0 10rpx; border-radius: 10rpx; background: var(--bg-surface); font-size: 22rpx; text-align: right; }
+.batch-del { font-size: 36rpx; color: var(--text-muted); padding: 8rpx; }
 
 .hero__value {
   display: flex;

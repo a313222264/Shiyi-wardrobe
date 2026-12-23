@@ -12,7 +12,6 @@
         <view class="month-bar__nav pressable" @tap="shiftMonth(1)">
           <AppIcon name="chevronRight" size="32rpx" />
         </view>
-        <view class="month-bar__poster pressable" @tap="openMonthlyPoster">海报</view>
         <view class="month-bar__today pressable" @tap="goToday">今天</view>
       </view>
 
@@ -46,7 +45,12 @@
       <!-- 当日 OOTD 卡片流 -->
       <view class="day-head">
         <text class="day-head__title">{{ shortDateLabel(selectedDate) }} 的穿搭</text>
-        <text class="day-head__count">{{ dayLogs.length }} 套</text>
+        <view class="day-head__right">
+          <text v-if="monthLogs.length > 0" class="day-head__poster pressable" @tap="openMonthlyPoster">
+            本月海报 →
+          </text>
+          <text class="day-head__count">{{ dayLogs.length }} 套</text>
+        </view>
       </view>
 
       <view v-if="dayLogs.length > 0" class="ootd-list">
@@ -112,8 +116,8 @@
       <view class="page-tail" />
     </view>
 
-    <!-- 右下角悬浮胶囊按钮 -->
-    <view class="fab-pill pressable" @tap="openLogSheet">
+    <!-- 右下角悬浮胶囊按钮（仅当日已有记录时展示，避免与空态主按钮重叠） -->
+    <view v-if="dayLogs.length > 0" class="fab-pill pressable" @tap="openLogSheet">
       <AppIcon name="plus" size="34rpx" />
       <text class="fab-pill__text">记今日穿搭</text>
     </view>
@@ -283,6 +287,7 @@ import { monthTitle, pad2, shortDateLabel, todayKey } from '../../utils/format';
 import { resolveItemImage } from '../../utils/media';
 import { buildMonthlyPosterCells, renderMonthlyPoster } from '../../utils/poster-renderer';
 import { confirmDialog, hideNativeTabBar, showToast } from '../../utils/native';
+import { syncSavedTheme } from '../../utils/theme';
 
 interface DayCell {
   key: string;
@@ -535,6 +540,7 @@ async function removeLog(log: OotdLog): Promise<void> {
 
 onShow(() => {
   hideNativeTabBar();
+  syncSavedTheme();
   void loadRefs();
   void loadMonth();
 });
@@ -570,18 +576,6 @@ onShow(() => {
   letter-spacing: 0.02em;
 }
 
-.month-bar__poster {
-  padding: 10rpx 20rpx;
-  border-radius: var(--radius-pill);
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-hairline);
-  color: var(--text-primary);
-  font-size: 22rpx;
-  font-weight: 600;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
 .month-bar__today {
   padding: 10rpx 22rpx;
   border-radius: var(--radius-pill);
@@ -591,6 +585,21 @@ onShow(() => {
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.day-head__right {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.day-head__poster {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: var(--text-primary);
+  padding: 6rpx 16rpx;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-soft);
 }
 
 /* ---------- 月历网格 ---------- */

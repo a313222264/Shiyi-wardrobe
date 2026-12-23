@@ -190,15 +190,21 @@ export function applyMorandiTheme(id: MorandiThemeId): MorandiTheme {
   const theme = getThemeById(id);
   saveThemeId(theme.id);
   if (typeof document !== 'undefined') {
-    const targets: HTMLElement[] = [document.documentElement];
-    if (document.body) targets.push(document.body);
-    const uniPages = document.querySelectorAll<HTMLElement>('uni-page, uni-page-body');
-    uniPages.forEach((el) => targets.push(el));
-    for (const el of targets) {
-      for (const [k, v] of Object.entries(theme.vars)) {
-        el.style.setProperty(k, v);
-      }
+    const root = document.documentElement;
+    for (const [k, v] of Object.entries(theme.vars)) {
+      root.style.setProperty(k, v);
     }
+    // 清理可能残留在 uni-page / uni-page-body / body 上的旧内联变量，确保所有已缓存 Tab 立即实时继承 :root
+    const staleNodes = document.querySelectorAll<HTMLElement>('body, uni-page, uni-page-body');
+    staleNodes.forEach((el) => {
+      for (const k of Object.keys(theme.vars)) {
+        el.style.removeProperty(k);
+      }
+    });
   }
   return theme;
+}
+
+export function syncSavedTheme(): MorandiTheme {
+  return applyMorandiTheme(loadSavedThemeId());
 }

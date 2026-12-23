@@ -97,4 +97,50 @@ describe('AC-13 to AC-15: Weather & Smart Outfit Recommendations', () => {
     expect(typeof res.json().data.fallbackReason).toBe('string');
     expect(res.json().data.recommendations.length).toBeGreaterThanOrEqual(1);
   });
+
+  it('AC-41: strictly excludes opposite-season garments at extreme cold (3C) and hot (33C) temperatures', async () => {
+    ctx = await createTestApp();
+    const img = await uploadSamplePng(ctx.app);
+    const summerTop = await createSampleItem(ctx.app, {
+      name: '露肩吊带短袖', category: 'top', color: '白', seasons: ['summer'], occasions: ['casual'], originalImageUrl: img
+    });
+    const summerShorts = await createSampleItem(ctx.app, {
+      name: '牛仔短裤', category: 'bottom', color: '蓝', seasons: ['summer'], occasions: ['casual'], originalImageUrl: img
+    });
+    const winterTop = await createSampleItem(ctx.app, {
+      name: '加绒高领毛衣', category: 'top', color: '燕麦', seasons: ['winter'], occasions: ['commute'], originalImageUrl: img
+    });
+    const winterPants = await createSampleItem(ctx.app, {
+      name: '羊毛阔腿长裤', category: 'bottom', color: '炭灰', seasons: ['winter'], occasions: ['commute'], originalImageUrl: img
+    });
+    const downCoat = await createSampleItem(ctx.app, {
+      name: '长款羽绒服', category: 'outerwear', color: '奶白', seasons: ['winter'], occasions: ['commute'], originalImageUrl: img
+    });
+
+    // At 3°C winter -> must NEVER recommend summerTop or summerShorts
+    const coldRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/recommendations',
+      payload: { manualWeather: { condition: 'cloudy', temperatureC: 3 }, occasion: 'commute', count: 3 }
+    });
+    expect(coldRes.statusCode).toBe(200);
+    const coldAllIds = (coldRes.json().data.recommendations as { itemIds: string[] }[]).flatMap((r) => r.itemIds);
+    expect(coldAllIds).toContain(winterTop.id);
+    expect(coldAllIds).toContain(downCoat.id);
+    expect(coldAllIds).not.toContain(summerTop.id);
+    expect(coldAllIds).not.toContain(summerShorts.id);
+
+    // At 33°C summer -> must NEVER recommend downCoat or winterTop or winterPants
+    const hotRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/recommendations',
+      payload: { manualWeather: { condition: 'sunny', temperatureC: 33 }, occasion: 'casual', count: 3 }
+    });
+    expect(hotRes.statusCode).toBe(200);
+    const hotAllIds = (hotRes.json().data.recommendations as { itemIds: string[] }[]).flatMap((r) => r.itemIds);
+    expect(hotAllIds).toContain(summerTop.id);
+    expect(hotAllIds).not.toContain(downCoat.id);
+    expect(hotAllIds).not.toContain(winterTop.id);
+    expect(hotAllIds).not.toContain(winterPants.id);
+  });
 });

@@ -2,15 +2,23 @@
   <BottomSheet :visible="visible" title="相册批量入库（最多 9 件）" @close="handleClose">
     <view class="batch-head">
       <view class="btn-soft pressable batch-btn" :class="{ 'btn-disabled': busy }" @tap="pickBatch">
-        {{ drafts.length > 0 ? '重新多选图片' : '从相册多选图片（最多9张）' }}
+        {{ drafts.length > 0 ? '重选图片' : '从相册多选（最多9张）' }}
       </view>
       <view
         v-if="drafts.length > 0"
         class="btn-soft pressable batch-btn"
         :class="{ 'btn-disabled': busy }"
-        @tap="runBatchCutout"
+        @tap="runBatchCutout('ai')"
       >
-        批量快速去底
+        AI 精准抠图
+      </view>
+      <view
+        v-if="drafts.length > 0"
+        class="btn-soft pressable batch-btn"
+        :class="{ 'btn-disabled': busy }"
+        @tap="runBatchCutout('clothes_only')"
+      >
+        去人只留衣
       </view>
     </view>
     <text v-if="tip" class="hint-text" style="display: block; margin-bottom: 14rpx">{{ tip }}</text>
@@ -54,7 +62,8 @@ import { ref } from 'vue';
 import BottomSheet from './BottomSheet.vue';
 import { chooseMultipleImages, requestData } from '../api/storage-adapter';
 import { CATEGORY_OPTIONS, type Category, type WardrobeCreateInput } from '../types/models';
-import { runFastCanvasCutout } from '../utils/ai-cutout';
+import { runFastCanvasCutout, runLocalOpenSourceCutout } from '../utils/ai-cutout';
+import { extractClothingOnly } from '../utils/clothes-segment';
 import { showToast } from '../utils/native';
 
 interface BatchDraft {
@@ -101,21 +110,34 @@ async function pickBatch(): Promise<void> {
   }
 }
 
-async function runBatchCutout(): Promise<void> {
+async function runBatchCutout(mode: 'ai' | 'clothes_only'): Promise<void> {
   if (busy.value || drafts.value.length === 0) return;
   busy.value = true;
+  const label = mode === 'clothes_only' ? '去人只留衣' : 'AI 精准抠图';
   try {
     for (let i = 0; i < drafts.value.length; i += 1) {
       const d = drafts.value[i];
       if (!d) continue;
-      tip.value = `正在快速去底 ${i + 1} / ${drafts.value.length}…`;
+      tip.value = `正在${label} ${i + 1} / ${drafts.value.length}…`;
       try {
-        d.cutoutImageUrl = await runFastCanvasCutout(d.originalImageUrl);
+        if (mode === 'clothes_only') {
+          d.cutoutImageUrl = await extractClothingOnly(d.originalImageUrl, (msg) => {
+            tip.value = `[${i + 1}/${drafts.value.length}] ${msg}`;
+          });
+        } else {
+          d.cutoutImageUrl = await runLocalOpenSourceCutout(d.originalImageUrl, (msg) => {
+            tip.value = `[${i + 1}/${drafts.value.length}] ${msg}`;
+          });
+        }
       } catch {
-        // 保留原图
+        try {
+          d.cutoutImageUrl = await runFastCanvasCutout(d.originalImageUrl);
+        } catch {
+          // 保留原图
+        }
       }
     }
-    tip.value = '批量快速去底完成！';
+    tip.value = `批量${label}完成！`;
   } finally {
     busy.value = false;
   }

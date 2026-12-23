@@ -24,11 +24,36 @@ const OCCASION_ZH: Record<Occasion, string> = {
   home: '居家'
 };
 
+const SUMMER_ONLY_KW = ['吊带', '短袖', '短裤', '热裤', '凉鞋', '背心', '露脐', '抹胸', '拖鞋', '防晒衣'];
+const WINTER_ONLY_KW = ['羽绒', '棉服', '棉袄', '呢大衣', '毛呢大衣', '羊绒大衣', '加绒', '高领毛衣', '雪地靴', '皮草', '围巾'];
+
+function hasKeyword(text: string, keywords: string[]): boolean {
+  return keywords.some((kw) => text.includes(kw));
+}
+
 function mapTempToSeason(temperatureC: number): Season {
-  if (temperatureC >= 25) return 'summer';
+  if (temperatureC >= 26) return 'summer';
   if (temperatureC <= 10) return 'winter';
   if (temperatureC <= 18) return 'autumn';
   return 'spring';
+}
+
+function isSuitableForTemp(item: WardrobeItem, temperatureC: number): boolean {
+  const label = `${item.name} ${item.subCategory ?? ''} ${item.notes ?? ''}`;
+  if (temperatureC <= 10) {
+    if (hasKeyword(label, SUMMER_ONLY_KW)) return false;
+    if (item.seasons.length > 0 && item.seasons.every((s) => s === 'summer')) return false;
+    return true;
+  }
+  if (temperatureC >= 26) {
+    if (hasKeyword(label, WINTER_ONLY_KW)) return false;
+    if (item.seasons.length > 0 && item.seasons.every((s) => s === 'winter')) return false;
+    if (item.category === 'outerwear' && !item.seasons.includes('summer')) return false;
+    return true;
+  }
+  if (temperatureC >= 20 && hasKeyword(label, WINTER_ONLY_KW)) return false;
+  if (temperatureC <= 14 && hasKeyword(label, SUMMER_ONLY_KW)) return false;
+  return true;
 }
 
 function scoreItem(item: WardrobeItem, targetSeason: Season, occasion: Occasion): number {
@@ -48,7 +73,9 @@ export function generateRuleRecommendations(
 ): RecommendationCandidate[] {
   if (wardrobe.length === 0) return [];
   const targetSeason = mapTempToSeason(weather.temperatureC);
-  const scored = [...wardrobe].sort(
+  const eligible = wardrobe.filter((item) => isSuitableForTemp(item, weather.temperatureC));
+  const pool = eligible.length > 0 ? eligible : wardrobe;
+  const scored = [...pool].sort(
     (a, b) => scoreItem(b, targetSeason, occasion) - scoreItem(a, targetSeason, occasion)
   );
 

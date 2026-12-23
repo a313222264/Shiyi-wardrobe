@@ -153,12 +153,13 @@
               <text class="stage-empty__hint">去「我的」上传一张全身照，试穿更真实</text>
             </view>
 
-            <!-- 本地叠加预览：把选中单品叠在全身照上 -->
+            <!-- 按人体部位与所选体型精准比例叠加预览 -->
             <view v-if="showOverlay" class="overlay">
               <image
                 v-for="item in overlayItems"
                 :key="item.id"
                 class="overlay__img cutout-shadow"
+                :style="overlayNodeStyle(item.category)"
                 :src="resolveItemImage(item)"
                 mode="aspectFit"
               />
@@ -190,6 +191,41 @@
               <text class="notice__desc">未配置 VTON Key，暂以单品叠加方式预览</text>
             </view>
             <view class="notice__btn pressable" @tap="goProfile">去配置 VTON Key</view>
+          </view>
+
+          <!-- 体型选择与按需展开的比例微调 -->
+          <view class="body-head">
+            <text class="field__label" style="margin-bottom: 0">选择试穿体型</text>
+            <view
+              v-if="showOverlay"
+              class="fit-toggle pressable"
+              @tap="fitToolsOpen = !fitToolsOpen"
+            >
+              {{ fitToolsOpen ? '收起微调 ▴' : '位置微调 ▾' }}
+            </view>
+          </view>
+          <scroll-view scroll-x class="body-strip" :show-scrollbar="false">
+            <view class="body-strip__inner">
+              <view
+                v-for="opt in TRYON_BODY_TYPES"
+                :key="opt.value"
+                class="capsule-soft"
+                :class="{ 'is-active': selectedBodyType === opt.value }"
+                @tap="selectedBodyType = opt.value"
+              >
+                {{ opt.label }}
+              </view>
+            </view>
+          </scroll-view>
+
+          <view v-if="showOverlay && fitToolsOpen" class="fit-bar">
+            <view class="fit-btn pressable" @tap="adjustTryon('scale', -0.08)">缩小</view>
+            <view class="fit-btn pressable" @tap="adjustTryon('scale', 0.08)">放大</view>
+            <view class="fit-btn pressable" @tap="adjustTryon('offsetY', -3)">上移</view>
+            <view class="fit-btn pressable" @tap="adjustTryon('offsetY', 3)">下移</view>
+            <view class="fit-btn pressable" @tap="adjustTryon('widthScale', -0.08)">修身</view>
+            <view class="fit-btn pressable" @tap="adjustTryon('widthScale', 0.08)">加宽</view>
+            <view class="fit-btn pressable" @tap="resetTryonAdjust">复位</view>
           </view>
 
           <text class="field__label">选择要试穿的单品（已选 {{ selectedItemIds.length }} 件）</text>
@@ -323,6 +359,12 @@ import {
   stashPendingCanvasItems,
   switchTabPage
 } from '../../utils/native';
+import {
+  TRYON_BODY_TYPES,
+  computeTryonOverlayBox,
+  type TryonBodyType
+} from '../../utils/tryon-layout';
+import { syncSavedTheme } from '../../utils/theme';
 
 const tab = ref<'recommend' | 'tryon'>('recommend');
 
@@ -346,10 +388,46 @@ const aiSettings = ref<AiSettingsPublic | null>(null);
 const tryonHistory = ref<TryonRecord[]>([]);
 
 const selectedItemIds = ref<string[]>([]);
+const selectedBodyType = ref<TryonBodyType>('hourglass');
+const fitToolsOpen = ref(false);
+const tryonAdjust = ref({ scale: 1, offsetY: 0, widthScale: 1 });
 const trying = ref(false);
 const tryonTip = ref('');
 const tryonResult = ref<TryonRecord | null>(null);
 const showOriginal = ref(false);
+
+function overlayNodeStyle(category: WardrobeItem['category']): Record<string, string | number> {
+  const box = computeTryonOverlayBox(category, selectedBodyType.value, tryonAdjust.value);
+  return {
+    top: `${box.topPct}%`,
+    left: `${box.leftPct}%`,
+    width: `${box.widthPct}%`,
+    height: `${box.heightPct}%`,
+    zIndex: box.zIndex,
+    transform: 'translateX(-50%)'
+  };
+}
+
+function adjustTryon(key: 'scale' | 'offsetY' | 'widthScale', delta: number): void {
+  const cur = tryonAdjust.value;
+  if (key === 'offsetY') {
+    tryonAdjust.value = { ...cur, offsetY: Math.min(20, Math.max(-20, cur.offsetY + delta)) };
+  } else if (key === 'scale') {
+    tryonAdjust.value = {
+      ...cur,
+      scale: Math.round(Math.min(1.5, Math.max(0.6, cur.scale + delta)) * 100) / 100
+    };
+  } else {
+    tryonAdjust.value = {
+      ...cur,
+      widthScale: Math.round(Math.min(1.4, Math.max(0.7, cur.widthScale + delta)) * 100) / 100
+    };
+  }
+}
+
+function resetTryonAdjust(): void {
+  tryonAdjust.value = { scale: 1, offsetY: 0, widthScale: 1 };
+}
 
 const previewVisible = ref(false);
 const previewRecord = ref<TryonRecord | null>(null);
@@ -563,6 +641,7 @@ async function loadRefs(): Promise<void> {
 
 onShow(() => {
   hideNativeTabBar();
+  syncSavedTheme();
   void loadRefs();
   void loadTryonHistory();
   void fetchWeather();
@@ -878,19 +957,58 @@ onShow(() => {
 
 .overlay {
   position: absolute;
+  top: 0;
   left: 0;
   right: 0;
-  bottom: 96rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12rpx;
-  padding: 0 24rpx;
+  bottom: 0;
+  pointer-events: none;
 }
 
 .overlay__img {
-  width: 140rpx;
-  height: 140rpx;
+  position: absolute;
+}
+
+.body-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10rpx;
+}
+
+.fit-toggle {
+  padding: 6rpx 18rpx;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-soft);
+  color: var(--text-secondary);
+  font-size: 22rpx;
+  font-weight: 600;
+}
+
+.body-strip {
+  white-space: nowrap;
+  margin-bottom: 16rpx;
+}
+
+.body-strip__inner {
+  display: inline-flex;
+  gap: 12rpx;
+  padding: 4rpx 0;
+}
+
+.fit-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-bottom: 18rpx;
+}
+
+.fit-btn {
+  padding: 8rpx 18rpx;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-soft);
+  color: var(--text-primary);
+  font-size: 22rpx;
+  font-weight: 500;
 }
 
 .compare {

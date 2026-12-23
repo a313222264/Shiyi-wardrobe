@@ -33,6 +33,7 @@ import {
 import type { CanvasItemState } from '../stores/canvas';
 import { localId, maskApiKey, normalizeMatchScore, parsePriceValue } from '../utils/format';
 import { hasIndexedDb, idbGet, idbSet } from '../utils/idb-store';
+import { filterWardrobeForTemperature, mapTemperatureToSeason } from '../utils/temp-filter';
 
 /**
  * 纯离线 Android 单机适配层。
@@ -616,13 +617,6 @@ async function fetchOpenMeteo(city: string): Promise<WeatherInfo> {
 // 本地规则推荐引擎（与后端 services/recommender.ts 同构，文案本地化为中文）
 // ---------------------------------------------------------------------------
 
-function mapTempToSeason(temperatureC: number): Season {
-  if (temperatureC >= 25) return 'summer';
-  if (temperatureC <= 10) return 'winter';
-  if (temperatureC <= 18) return 'autumn';
-  return 'spring';
-}
-
 function scoreItem(item: WardrobeItem, targetSeason: Season, occasion: Occasion): number {
   let score = 50;
   if (item.seasons.includes(targetSeason)) score += 25;
@@ -639,10 +633,11 @@ function localRuleRecommendations(
   count: number
 ): RecommendationItem[] {
   if (wardrobe.length === 0) return [];
-  const targetSeason = mapTempToSeason(weather.temperatureC);
+  const targetSeason = mapTemperatureToSeason(weather.temperatureC);
   const occasionLabel = OCCASION_LABELS[occasion];
   const seasonLabel = SEASON_LABELS[targetSeason];
-  const scored = [...wardrobe].sort(
+  const eligible = filterWardrobeForTemperature(wardrobe, weather.temperatureC);
+  const scored = [...eligible].sort(
     (a, b) => scoreItem(b, targetSeason, occasion) - scoreItem(a, targetSeason, occasion)
   );
 
@@ -880,9 +875,11 @@ async function offlineRecommendations(
 
   let fallbackReason: string | undefined;
 
-  if (wardrobe.length > 0 && cfg.llmBaseUrl && cfg.llmApiKey.trim()) {
+  const eligibleWardrobe = filterWardrobeForTemperature(wardrobe, weather.temperatureC);
+
+  if (eligibleWardrobe.length > 0 && cfg.llmBaseUrl && cfg.llmApiKey.trim()) {
     try {
-      const summary = wardrobe.map((w) => ({
+      const summary = eligibleWardrobe.map((w) => ({
         id: w.id,
         name: w.name,
         category: w.category,
@@ -901,7 +898,7 @@ async function offlineRecommendations(
             messages: [
               {
                 role: 'user',
-                content: `根据天气(${weather.temperatureC}℃,${weather.condition})与场合(${req.occasion})，从衣橱选出${req.count}套穿搭，只返回一个 JSON 对象（不要额外解释）：{"recommendations":[{"title":"搭配标题","itemIds":["单品id"],"reason":"中文理由","score":90}]}。衣橱:${JSON.stringify(summary)}`
+                content: `你是专业穿搭造型师。根据当前天气(${weather.temperatureC}℃,${weather.condition})与场合(${req.occasion})，严格遵守温度合理性（低温配保暖上衣+长裤+外套，严禁反季单品；每套最多1件上衣+1件下装或1件连衣裙，不可重复品类），从以下已筛选衣橱选出${req.count}套穿搭，只返回一个 JSON 对象：{"recommendations":[{"title":"搭配标题","itemIds":["单品id"],"reason":"中文理由","score":90}]}。衣橱:${JSON.stringify(summary)}`
               }
             ]
           }
